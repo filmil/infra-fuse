@@ -219,3 +219,37 @@ func TestXDGDefaultAndLegacyFallback(t *testing.T) {
 		t.Fatalf("DiscoverLabels = %v, want [legacy@example.com user@example.com]", labels)
 	}
 }
+
+func TestMetadataCacheBackendConfigRoundTripAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config")
+	cfg := Default(false)
+	cfg.MetadataCacheBackend = "sqlite-lru"
+	cfg.MetadataCacheLRUEntries = 2048
+
+	if err := Save(cfgPath, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	loaded, state, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if state != LoadStateLoaded {
+		t.Fatalf("LoadState = %v, want LoadStateLoaded", state)
+	}
+	if loaded.MetadataCacheBackend != "sqlite-lru" || loaded.MetadataCacheLRUEntries != 2048 {
+		t.Fatalf("loaded cache backend = (%q, %d), want (sqlite-lru, 2048)",
+			loaded.MetadataCacheBackend, loaded.MetadataCacheLRUEntries)
+	}
+
+	bad := Default(false)
+	bad.MetadataCacheBackend = "invalid"
+	if err := bad.Validate(); err == nil {
+		t.Fatalf("expected Validate error for invalid metadata_cache_backend")
+	}
+	badLRU := Default(false)
+	badLRU.MetadataCacheLRUEntries = -1
+	if err := badLRU.Validate(); err == nil {
+		t.Fatalf("expected Validate error for negative metadata_cache_lru_entries")
+	}
+}

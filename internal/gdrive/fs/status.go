@@ -204,6 +204,7 @@ func (f *FuseFS) renderSingleAccountStatus(name string) ([]byte, bool) {
 	fmt.Fprintf(&b, "read_only=%t\n", st.ReadOnly)
 	fmt.Fprintf(&b, "config_path=%s\n", st.ConfigPath)
 	fmt.Fprintf(&b, "cache_dir=%s\n", st.CacheDir)
+	fmt.Fprintf(&b, "cache_backend=%s\n", st.CacheBackend)
 	fmt.Fprintf(&b, "cached_resources=%d\n", st.CachedResources)
 	fmt.Fprintf(&b, "cache_size_bytes=%d\n", st.CacheSizeBytes)
 	fmt.Fprintf(&b, "max_cache_size_bytes=%d\n", st.MaxCacheSizeBytes)

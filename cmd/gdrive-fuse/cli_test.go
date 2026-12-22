@@ -18,6 +18,8 @@ func TestParseCLIOptionsAndMultiLabels(t *testing.T) {
 		"-label", "extra@example.com",
 		"-o", "allow_other,gdfroot=/data/gdfuse,ro",
 		"-hang_timeout", "45s",
+		"-cache_backend", "sqlite-lru",
+		"-cache_lru_entries", "2048",
 		"-cc",
 		"/home/filmil/g",
 	}, &stderr)
@@ -30,6 +32,12 @@ func TestParseCLIOptionsAndMultiLabels(t *testing.T) {
 	}
 	if opts.baseDir != "/data/gdfuse" {
 		t.Errorf("baseDir = %q, want /data/gdfuse", opts.baseDir)
+	}
+	if opts.cacheBackend != "sqlite-lru" {
+		t.Errorf("cacheBackend = %q, want sqlite-lru", opts.cacheBackend)
+	}
+	if opts.cacheLRUEntries != 2048 {
+		t.Errorf("cacheLRUEntries = %d, want 2048", opts.cacheLRUEntries)
 	}
 	if !opts.clearCache {
 		t.Errorf("expected clearCache=true")

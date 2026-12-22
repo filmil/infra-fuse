@@ -132,7 +132,12 @@ func run(args []string) int {
 			}
 			readyCount++
 			if pa.clearCache {
-				if st, err := cache.Open(cache.Options{CacheDir: pa.appDir.CacheDir, BusyTimeoutMS: pa.cfg.SQLite3BusyTimeout}); err == nil {
+				if st, err := cache.Open(cache.Options{
+					CacheDir:      pa.appDir.CacheDir,
+					Backend:       pa.cfg.MetadataCacheBackend,
+					BusyTimeoutMS: pa.cfg.SQLite3BusyTimeout,
+					LRUMaxEntries: pa.cfg.MetadataCacheLRUEntries,
+				}); err == nil {
 					_ = st.Clear()
 					_ = st.Close()
 				}
@@ -292,6 +297,16 @@ func prepareAccount(opts *cliOptions, label string, forceRO bool) (*preparedAcco
 	if opts.port > 0 {
 		cfg.OAuth2LoopbackPort = opts.port
 	}
+	if opts.cacheBackend != "" {
+		cfg.MetadataCacheBackend = opts.cacheBackend
+	}
+	if opts.cacheLRUEntries > 0 {
+		cfg.MetadataCacheLRUEntries = opts.cacheLRUEntries
+	}
+	if err := cfg.Validate(); err != nil {
+		glog.Errorf("%s: invalid configuration for %s: %v", gdrivefs.DaemonName, label, err)
+		return nil, 2
+	}
 
 	clearCache := opts.clearCache
 	docsChanged, err := config.ApplyDocsMode(cfg, opts.docsMode)
@@ -363,9 +378,11 @@ func mountAccount(ctx context.Context, opts *cliOptions, pa *preparedAccount, ro
 
 	store, err := cache.Open(cache.Options{
 		CacheDir:         pa.appDir.CacheDir,
+		Backend:          pa.cfg.MetadataCacheBackend,
 		BusyTimeoutMS:    pa.cfg.SQLite3BusyTimeout,
 		InMemory:         pa.cfg.MetadataMemoryCache,
 		FlushIntervalSec: pa.cfg.MetadataMemoryCacheSavingInterval,
+		LRUMaxEntries:    pa.cfg.MetadataCacheLRUEntries,
 	})
 	if err != nil {
 		glog.Errorf("%s: opening cache for %s: %v", gdrivefs.DaemonName, pa.label, err)

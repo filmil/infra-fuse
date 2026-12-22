@@ -39,6 +39,8 @@ type cliOptions struct {
 	redirectURI        string
 	device             bool
 	port               int
+	cacheBackend       string
+	cacheLRUEntries    int
 	mountOptsRaw       []string
 	mountpoint         string
 
@@ -93,6 +95,8 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs.StringVar(&opts.redirectURI, "redirect_uri", "", "custom Drive API OAuth2 redirect URI")
 	fs.BoolVar(&opts.device, "device", false, "use OAuth2 for Devices flow")
 	fs.IntVar(&opts.port, "port", 0, "override OAuth2 loopback server port")
+	fs.StringVar(&opts.cacheBackend, "cache_backend", "", "metadata cache backend: sqlite (default), snapshot, or sqlite-lru")
+	fs.IntVar(&opts.cacheLRUEntries, "cache_lru_entries", 0, "maximum in-memory metadata entries for sqlite-lru backend (0 uses config default)")
 
 	// Compatibility no-op flags matching google-drive-ocamlfuse.
 	var multiThread, singleThread bool

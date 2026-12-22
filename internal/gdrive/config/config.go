@@ -134,6 +134,12 @@ type Config struct {
 	MetadataMemoryCache bool
 	// MetadataMemoryCacheSavingInterval sets periodic flush interval in seconds. Default 30.
 	MetadataMemoryCacheSavingInterval int
+	// MetadataCacheBackend selects the metadata cache backend ("sqlite", "snapshot", or "sqlite-lru").
+	// Default "sqlite".
+	MetadataCacheBackend string
+	// MetadataCacheLRUEntries sets the maximum in-memory entry count for the
+	// sqlite-lru metadata cache backend. Default 10000.
+	MetadataCacheLRUEntries int
 	// AcknowledgeAbuse allows downloading files flagged by Drive as abusive.
 	AcknowledgeAbuse bool
 	// DesktopEntryExec sets an executable command for generated .desktop files.
@@ -216,6 +222,8 @@ func Default(debug bool) *Config {
 		ReadAheadBuffers:                  3,
 		MetadataMemoryCache:               true,
 		MetadataMemoryCacheSavingInterval: 30,
+		MetadataCacheBackend:              "sqlite",
+		MetadataCacheLRUEntries:           10000,
 		AutodetectMime:                    true,
 		AsyncUploadThreads:                10,
 		OAuth2Loopback:                    true,
@@ -242,6 +250,14 @@ func (c *Config) Validate() error {
 	}
 	if c.AsyncUploadThreads < 0 {
 		return errors.New("async_upload_threads should be >= 0")
+	}
+	switch c.MetadataCacheBackend {
+	case "", "sqlite", "snapshot", "sqlite-lru":
+	default:
+		return fmt.Errorf("metadata_cache_backend must be one of sqlite, snapshot, or sqlite-lru (got %q)", c.MetadataCacheBackend)
+	}
+	if c.MetadataCacheLRUEntries < 0 {
+		return errors.New("metadata_cache_lru_entries should be >= 0")
 	}
 	return nil
 }
