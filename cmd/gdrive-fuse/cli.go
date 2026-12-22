@@ -84,7 +84,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs.BoolVar(&opts.clearCache, "cc", false, "clear local cache before mounting")
 	fs.BoolVar(&opts.headless, "headless", false, "enable headless OAuth2 authorization")
 	fs.BoolVar(&opts.skipTrash, "skiptrash", false, "permanently delete files on unlink/rmdir instead of trashing")
-	fs.StringVar(&opts.configPath, "config", "", "custom config file path (single-account use)")
+	fs.StringVar(&opts.configPath, "config", "", "custom config file path (single-account or multi-account TOML)")
 	fs.BoolVar(&opts.xdgBaseDir, "xdgbd", true, "use XDG Base Directory paths by default (set -xdgbd=false for ~/.gdfuse)")
 	fs.StringVar(&opts.browser, "browser", "", "browser executable for OAuth2 authorization")
 	fs.StringVar(&opts.docsMode, "docsmode", "", "Google Docs mode (libreoffice, msoffice, desktop, off)")
@@ -155,9 +155,6 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 				opts.baseDir = strings.TrimPrefix(tok, "gdfroot=")
 			}
 		}
-	}
-	if len(opts.labels) > 1 && opts.configPath != "" {
-		return nil, fmt.Errorf("-config cannot be combined with multiple -label values")
 	}
 	return opts, nil
 }

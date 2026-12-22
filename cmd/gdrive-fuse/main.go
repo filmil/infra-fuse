@@ -72,15 +72,9 @@ func run(args []string) int {
 	}
 
 	mountOpts, forceRO := buildMountOptions(opts)
-	labels := resolveLabels(opts)
-
-	var accounts []*preparedAccount
-	for _, label := range labels {
-		pa, code := prepareAccount(opts, label, forceRO)
-		if code != 0 {
-			return code
-		}
-		accounts = append(accounts, pa)
+	accounts, code := prepareAccounts(opts, forceRO)
+	if code != 0 {
+		return code
 	}
 
 	var mountpoint string
@@ -259,6 +253,80 @@ func run(args []string) int {
 	}
 }
 
+func prepareAccounts(opts *cliOptions, forceRO bool) ([]*preparedAccount, int) {
+	// 1. Explicit -config pointing to a multi-account TOML config file.
+	if opts.configPath != "" {
+		isMulti, err := config.IsMultiAccountFile(opts.configPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			glog.Errorf("%s: reading config %s: %v", gdrivefs.DaemonName, opts.configPath, err)
+			return nil, 1
+		}
+		if isMulti {
+			return prepareFromMultiAccountFile(opts, opts.configPath, forceRO)
+		}
+		if len(opts.labels) > 1 {
+			glog.Errorf("%s: single-account -config %s cannot be combined with multiple -label values", gdrivefs.DaemonName, opts.configPath)
+			return nil, 2
+		}
+	}
+
+	// 2. Auto-discover $XDG_CONFIG_HOME/gdfuse/config.toml when no -config, -label,
+	// or -o gdfroot= override is given.
+	if opts.configPath == "" && len(opts.labels) == 0 && opts.baseDir == "" && opts.xdgBaseDir {
+		multiPath := config.DefaultMultiConfigPath()
+		if isMulti, err := config.IsMultiAccountFile(multiPath); err == nil && isMulti {
+			return prepareFromMultiAccountFile(opts, multiPath, forceRO)
+		}
+	}
+
+	// 3. Per-label profile directories (~/.config/gdfuse/<label>/config or ~/.gdfuse/<label>/config).
+	labels := resolveLabels(opts)
+	accounts := make([]*preparedAccount, 0, len(labels))
+	for _, label := range labels {
+		pa, code := prepareAccount(opts, label, forceRO)
+		if code != 0 {
+			return nil, code
+		}
+		accounts = append(accounts, pa)
+	}
+	return accounts, 0
+}
+
+func prepareFromMultiAccountFile(opts *cliOptions, path string, forceRO bool) ([]*preparedAccount, int) {
+	mac, err := config.LoadMultiAccount(path)
+	if err != nil {
+		glog.Errorf("%s: loading multi-account config %s: %v", gdrivefs.DaemonName, path, err)
+		return nil, 1
+	}
+
+	selected := mac.Accounts
+	if len(opts.labels) > 0 {
+		byLabel := make(map[string]config.MultiAccountEntry, len(mac.Accounts))
+		for _, entry := range mac.Accounts {
+			byLabel[entry.Label] = entry
+		}
+		selected = make([]config.MultiAccountEntry, 0, len(opts.labels))
+		for _, label := range opts.labels {
+			entry, ok := byLabel[label]
+			if !ok {
+				glog.Errorf("%s: label %q not found in multi-account config %s", gdrivefs.DaemonName, label, path)
+				return nil, 2
+			}
+			selected = append(selected, entry)
+		}
+	}
+
+	accounts := make([]*preparedAccount, 0, len(selected))
+	for _, entry := range selected {
+		pa, code := finalizePreparedAccount(opts, entry.Label, entry.Config.Clone(), entry.ConfigPath, opts.xdgBaseDir, false, false, forceRO)
+		if code != 0 {
+			return nil, code
+		}
+		accounts = append(accounts, pa)
+	}
+	return accounts, 0
+}
+
 func prepareAccount(opts *cliOptions, label string, forceRO bool) (*preparedAccount, int) {
 	cfgPath, xdgActive := config.ResolveConfigPath(opts.configPath, opts.baseDir, label, opts.xdgBaseDir)
 	cfg, loadState, err := config.LoadOrCreate(cfgPath, opts.debug)
@@ -270,14 +338,21 @@ func prepareAccount(opts *cliOptions, label string, forceRO bool) (*preparedAcco
 	shouldSaveCfg := loadState == config.LoadStateCreated ||
 		loadState == config.LoadStateMigrated ||
 		loadState == config.LoadStateUpgraded
+	return finalizePreparedAccount(opts, label, cfg, cfgPath, xdgActive, shouldSaveCfg, true, forceRO)
+}
 
+func finalizePreparedAccount(opts *cliOptions, label string, cfg *config.Config, cfgPath string, xdgActive, shouldSaveCfg, allowSave, forceRO bool) (*preparedAccount, int) {
 	if opts.clientID != "" && opts.clientID != cfg.ClientID {
 		cfg.ClientID = opts.clientID
-		shouldSaveCfg = true
+		if allowSave {
+			shouldSaveCfg = true
+		}
 	}
 	if opts.clientSecret != "" && opts.clientSecret != cfg.ClientSecret {
 		cfg.ClientSecret = opts.clientSecret
-		shouldSaveCfg = true
+		if allowSave {
+			shouldSaveCfg = true
+		}
 	}
 	if opts.serviceAccountPath != "" {
 		cfg.ServiceAccountCredentialsPath = opts.serviceAccountPath
@@ -316,7 +391,9 @@ func prepareAccount(opts *cliOptions, label string, forceRO bool) (*preparedAcco
 	}
 	if docsChanged {
 		clearCache = true
-		shouldSaveCfg = true
+		if allowSave {
+			shouldSaveCfg = true
+		}
 	}
 	if forceRO {
 		cfg.ReadOnly = true

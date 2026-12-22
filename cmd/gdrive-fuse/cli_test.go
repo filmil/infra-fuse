@@ -87,3 +87,71 @@ func TestVersionFlagExitsZero(t *testing.T) {
 		t.Fatalf("run(-version) = %d, want 0", code)
 	}
 }
+
+func TestPrepareAccountsMultiAccountConfigAndLabelFilter(t *testing.T) {
+	tmp := t.TempDir()
+	xdgCfg := filepath.Join(tmp, "xdg-config")
+	xdgData := filepath.Join(tmp, "xdg-data")
+	xdgCache := filepath.Join(tmp, "xdg-cache")
+	t.Setenv("XDG_CONFIG_HOME", xdgCfg)
+	t.Setenv("XDG_DATA_HOME", xdgData)
+	t.Setenv("XDG_CACHE_HOME", xdgCache)
+
+	multiDir := filepath.Join(xdgCfg, "gdfuse")
+	if err := os.MkdirAll(multiDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	multiPath := filepath.Join(multiDir, "config.toml")
+	body := `
+config_version = 1
+
+[cache]
+max_cache_size_mb = 1024
+
+[accounts."alice@gmail.com"]
+read_only = true
+
+[accounts."work@example.com"]
+root_folder = "/Work"
+`
+	if err := os.WriteFile(multiPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Auto-discovery picks up $XDG_CONFIG_HOME/gdfuse/config.toml.
+	accounts, code := prepareAccounts(&cliOptions{xdgBaseDir: true}, false)
+	if code != 0 {
+		t.Fatalf("prepareAccounts(auto) code = %d, want 0", code)
+	}
+	if len(accounts) != 2 || accounts[0].label != "alice@gmail.com" || accounts[1].label != "work@example.com" {
+		t.Fatalf("auto accounts = %+v", accounts)
+	}
+	if !accounts[0].cfg.ReadOnly || accounts[0].cfg.MaxCacheSizeMB != 1024 {
+		t.Errorf("accounts[0].cfg = %+v", accounts[0].cfg)
+	}
+	if accounts[1].cfg.RootFolder != "/Work" {
+		t.Errorf("accounts[1].cfg.RootFolder = %q", accounts[1].cfg.RootFolder)
+	}
+
+	// Explicit -config with -label filters to the requested subset.
+	filtered, code := prepareAccounts(&cliOptions{
+		xdgBaseDir: true,
+		configPath: multiPath,
+		labels:     []string{"work@example.com"},
+	}, false)
+	if code != 0 {
+		t.Fatalf("prepareAccounts(filtered) code = %d, want 0", code)
+	}
+	if len(filtered) != 1 || filtered[0].label != "work@example.com" {
+		t.Fatalf("filtered accounts = %+v", filtered)
+	}
+
+	// Requesting an unknown label returns exit code 2.
+	if _, code := prepareAccounts(&cliOptions{
+		xdgBaseDir: true,
+		configPath: multiPath,
+		labels:     []string{"missing@example.com"},
+	}, false); code != 2 {
+		t.Fatalf("expected code 2 for unknown label, got %d", code)
+	}
+}
