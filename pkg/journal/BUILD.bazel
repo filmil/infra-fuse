@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "journal",
+    srcs = [
+        "journal.go",
+        "punch_linux.go",
+        "punch_other.go",
+    ],
+    importpath = "github.com/filmil/infra-fuse/pkg/journal",
+    visibility = ["//visibility:public"],
+    deps = ["//third_party/fuse"],
+)
+
+go_test(
+    name = "journal_test",
+    size = "small",
+    srcs = ["journal_test.go"],
+    embed = [":journal"],
+    deps = ["//third_party/fuse"],
+)
