@@ -84,8 +84,19 @@ type pathKey struct {
 	trashed bool
 }
 
+// flushStats records row counts applied by the most recent SQLite Flush.
+type flushStats struct {
+	txCount           int64
+	cleared           bool
+	upsertedResources int
+	deletedResources  int
+	flushedMetadata   bool
+	upsertedUploads   int
+	deletedUploads    int
+}
+
 // Store provides high-performance metadata caching (in-memory indexed tables
-// periodically flushed to SQLite, or write-through SQLite) plus disk content
+// incrementally flushed to SQLite, or write-through SQLite) plus disk content
 // cache management and LRU eviction.
 type Store struct {
 	cacheDir      string
@@ -94,16 +105,26 @@ type Store struct {
 	flushInterval time.Duration
 	db            *sql.DB
 
-	mu         sync.RWMutex
-	nextID     int64
-	nextUpID   int64
-	byID       map[int64]*Resource
-	byPath     map[pathKey]*Resource
-	byParent   map[pathKey]map[int64]*Resource
-	byRemoteID map[string]map[int64]*Resource
-	metadata   *Metadata
-	uploads    map[int64]*UploadEntry
-	dirty      bool
+	// flushMu serializes SQLite Flush transactions in snapshot order without
+	// blocking in-memory reads or writes that only acquire mu.
+	flushMu   sync.Mutex
+	lastFlush flushStats
+
+	mu               sync.RWMutex
+	nextID           int64
+	nextUpID         int64
+	byID             map[int64]*Resource
+	byPath           map[pathKey]*Resource
+	byParent         map[pathKey]map[int64]*Resource
+	byRemoteID       map[string]map[int64]*Resource
+	metadata         *Metadata
+	uploads          map[int64]*UploadEntry
+	dirtyResources   map[int64]struct{}
+	deletedResources map[int64]struct{}
+	dirtyUploads     map[int64]struct{}
+	deletedUploads   map[int64]struct{}
+	metadataDirty    bool
+	clearPending     bool
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -153,17 +174,21 @@ func Open(opts Options) (*Store, error) {
 	}
 
 	s := &Store{
-		cacheDir:      opts.CacheDir,
-		dbPath:        dbPath,
-		inMemory:      opts.InMemory,
-		flushInterval: flushInterval,
-		db:            db,
-		byID:          make(map[int64]*Resource),
-		byPath:        make(map[pathKey]*Resource),
-		byParent:      make(map[pathKey]map[int64]*Resource),
-		byRemoteID:    make(map[string]map[int64]*Resource),
-		uploads:       make(map[int64]*UploadEntry),
-		stopCh:        make(chan struct{}),
+		cacheDir:         opts.CacheDir,
+		dbPath:           dbPath,
+		inMemory:         opts.InMemory,
+		flushInterval:    flushInterval,
+		db:               db,
+		byID:             make(map[int64]*Resource),
+		byPath:           make(map[pathKey]*Resource),
+		byParent:         make(map[pathKey]map[int64]*Resource),
+		byRemoteID:       make(map[string]map[int64]*Resource),
+		uploads:          make(map[int64]*UploadEntry),
+		dirtyResources:   make(map[int64]struct{}),
+		deletedResources: make(map[int64]struct{}),
+		dirtyUploads:     make(map[int64]struct{}),
+		deletedUploads:   make(map[int64]struct{}),
+		stopCh:           make(chan struct{}),
 	}
 
 	if err := s.loadAllFromDB(); err != nil {
@@ -210,7 +235,7 @@ func (s *Store) Close() error {
 	s.mu.Lock()
 	if s.metadata != nil {
 		s.metadata.CleanShutdown = true
-		s.dirty = true
+		s.metadataDirty = true
 	}
 	s.mu.Unlock()
 
@@ -247,7 +272,7 @@ func (s *Store) SetCleanShutdown(clean bool) error {
 	s.mu.Lock()
 	if s.metadata != nil {
 		s.metadata.CleanShutdown = clean
-		s.dirty = true
+		s.metadataDirty = true
 	}
 	s.mu.Unlock()
 	return s.Flush()
@@ -265,7 +290,12 @@ func (s *Store) Clear() error {
 	s.metadata = nil
 	s.nextID = 0
 	s.nextUpID = 0
-	s.dirty = true
+	s.dirtyResources = make(map[int64]struct{})
+	s.deletedResources = make(map[int64]struct{})
+	s.dirtyUploads = make(map[int64]struct{})
+	s.deletedUploads = make(map[int64]struct{})
+	s.metadataDirty = true
+	s.clearPending = true
 	s.mu.Unlock()
 
 	entries, err := os.ReadDir(s.cacheDir)
@@ -297,7 +327,7 @@ func (s *Store) InsertMetadata(m Metadata) error {
 	s.mu.Lock()
 	cp := m
 	s.metadata = &cp
-	s.dirty = true
+	s.metadataDirty = true
 	writeThrough := !s.inMemory
 	s.mu.Unlock()
 	if writeThrough {
@@ -318,7 +348,7 @@ func (s *Store) UpdateCacheSize(deltaBytes int64) int64 {
 	if s.metadata.CacheSize < 0 {
 		s.metadata.CacheSize = 0
 	}
-	s.dirty = true
+	s.metadataDirty = true
 	return s.metadata.CacheSize
 }
 
@@ -339,7 +369,7 @@ func (s *Store) ComputeDiskCacheSize() int64 {
 	s.mu.Lock()
 	if s.metadata != nil {
 		s.metadata.CacheSize = total
-		s.dirty = true
+		s.metadataDirty = true
 	}
 	s.mu.Unlock()
 	return total
@@ -411,9 +441,10 @@ func (s *Store) InsertResource(r *Resource) (*Resource, error) {
 	// Replace any existing row occupying the same (path, trashed) key.
 	if existing, ok := s.byPath[pathKey{path: cp.Path, trashed: cp.Trashed}]; ok && existing.ID != cp.ID {
 		s.unindexLocked(existing)
+		s.markResourceDeletedLocked(existing.ID)
 	}
 	s.indexLocked(cp)
-	s.dirty = true
+	s.markResourceDirtyLocked(cp.ID)
 	writeThrough := !s.inMemory
 	s.mu.Unlock()
 	if writeThrough {
@@ -434,8 +465,12 @@ func (s *Store) UpdateResource(r *Resource) error {
 	if cp.ID > s.nextID {
 		s.nextID = cp.ID
 	}
+	if existing, ok := s.byPath[pathKey{path: cp.Path, trashed: cp.Trashed}]; ok && existing.ID != cp.ID {
+		s.unindexLocked(existing)
+		s.markResourceDeletedLocked(existing.ID)
+	}
 	s.indexLocked(cp)
-	s.dirty = true
+	s.markResourceDirtyLocked(cp.ID)
 	writeThrough := !s.inMemory
 	s.mu.Unlock()
 	if writeThrough {
@@ -449,7 +484,7 @@ func (s *Store) UpdateResourceState(id int64, state ResourceState) error {
 	s.mu.Lock()
 	if r, ok := s.byID[id]; ok {
 		r.State = state
-		s.dirty = true
+		s.markResourceDirtyLocked(id)
 	}
 	writeThrough := !s.inMemory
 	s.mu.Unlock()
@@ -469,7 +504,7 @@ func (s *Store) CompareAndSwapState(id int64, expected, next ResourceState) bool
 		return false
 	}
 	r.State = next
-	s.dirty = true
+	s.markResourceDirtyLocked(id)
 	return true
 }
 
@@ -480,7 +515,7 @@ func (s *Store) UpdateResourceStateAndSize(id int64, state ResourceState, size i
 		r.State = state
 		r.Size = size
 		r.HasSize = true
-		s.dirty = true
+		s.markResourceDirtyLocked(id)
 	}
 	writeThrough := !s.inMemory
 	s.mu.Unlock()
@@ -507,6 +542,7 @@ func (s *Store) ReplaceDirectoryChildren(parentPath string, trashed bool, resour
 				continue
 			}
 			s.unindexLocked(r)
+			s.markResourceDeletedLocked(r.ID)
 		}
 	}
 
@@ -532,10 +568,14 @@ func (s *Store) ReplaceDirectoryChildren(parentPath string, trashed bool, resour
 				}
 			}
 		}
+		if existing, ok := s.byPath[pathKey{path: cp.Path, trashed: cp.Trashed}]; ok && existing.ID != cp.ID {
+			s.unindexLocked(existing)
+			s.markResourceDeletedLocked(existing.ID)
+		}
 		s.indexLocked(cp)
+		s.markResourceDirtyLocked(cp.ID)
 		inserted = append(inserted, cp.Clone())
 	}
-	s.dirty = true
 	writeThrough := !s.inMemory
 	s.mu.Unlock()
 
@@ -552,7 +592,7 @@ func (s *Store) DeleteResource(id int64) error {
 	s.mu.Lock()
 	if r, ok := s.byID[id]; ok {
 		s.unindexLocked(r)
-		s.dirty = true
+		s.markResourceDeletedLocked(id)
 	}
 	writeThrough := !s.inMemory
 	s.mu.Unlock()
@@ -568,7 +608,7 @@ func (s *Store) DeleteNotFound(path string, trashed bool) {
 	defer s.mu.Unlock()
 	if r, ok := s.byPath[pathKey{path: path, trashed: trashed}]; ok && r.State == StateNotFound {
 		s.unindexLocked(r)
-		s.dirty = true
+		s.markResourceDeletedLocked(r.ID)
 	}
 }
 
@@ -592,9 +632,7 @@ func (s *Store) DeleteDescendants(dirPath string, trashed bool) {
 	}
 	for _, r := range toDelete {
 		s.unindexLocked(r)
-	}
-	if len(toDelete) > 0 {
-		s.dirty = true
+		s.markResourceDeletedLocked(r.ID)
 	}
 }
 
@@ -605,8 +643,8 @@ func (s *Store) TouchAllResources(now float64) {
 	defer s.mu.Unlock()
 	for _, r := range s.byID {
 		r.LastUpdate = now
+		s.markResourceDirtyLocked(r.ID)
 	}
-	s.dirty = true
 }
 
 // InvalidateAllResources transitions every Synchronized resource back to
@@ -617,9 +655,9 @@ func (s *Store) InvalidateAllResources() {
 	for _, r := range s.byID {
 		if r.State == StateSynchronized {
 			r.State = StateToDownload
+			s.markResourceDirtyLocked(r.ID)
 		}
 	}
-	s.dirty = true
 }
 
 // InvalidatePath transitions the resource at (path, trashed) to ToDownload if
@@ -629,7 +667,7 @@ func (s *Store) InvalidatePath(path string, trashed bool) {
 	defer s.mu.Unlock()
 	if r, ok := s.byPath[pathKey{path: path, trashed: trashed}]; ok && r.State == StateSynchronized {
 		r.State = StateToDownload
-		s.dirty = true
+		s.markResourceDirtyLocked(r.ID)
 	}
 }
 
@@ -693,6 +731,7 @@ func (s *Store) ShrinkCache(maxCacheBytes, deltaBytes int64) (int, int64) {
 			fsize = r.Size
 		}
 		r.State = StateToDownload
+		s.markResourceDirtyLocked(r.ID)
 		freed += fsize
 		evicted++
 	}
@@ -701,7 +740,7 @@ func (s *Store) ShrinkCache(maxCacheBytes, deltaBytes int64) (int, int64) {
 		if s.metadata.CacheSize < 0 {
 			s.metadata.CacheSize = 0
 		}
-		s.dirty = true
+		s.metadataDirty = true
 	}
 	s.mu.Unlock()
 	return evicted, freed
@@ -747,7 +786,7 @@ func (s *Store) EnqueueUpload(resourceID int64, now float64) (*UploadEntry, erro
 		LastUpdate: now,
 	}
 	s.uploads[e.ID] = e
-	s.dirty = true
+	s.markUploadDirtyLocked(e.ID)
 	writeThrough := !s.inMemory
 	cp := *e
 	s.mu.Unlock()
@@ -777,7 +816,7 @@ func (s *Store) ClaimNextUpload() *UploadEntry {
 		return nil
 	}
 	best.State = UploadStateUploading
-	s.dirty = true
+	s.markUploadDirtyLocked(best.ID)
 	cp := *best
 	return &cp
 }
@@ -789,7 +828,7 @@ func (s *Store) ResetUploadEntry(id int64) {
 	defer s.mu.Unlock()
 	if e, ok := s.uploads[id]; ok {
 		e.State = UploadStateToUpload
-		s.dirty = true
+		s.markUploadDirtyLocked(id)
 	}
 }
 
@@ -799,7 +838,7 @@ func (s *Store) DeleteUploadEntry(id int64) {
 	defer s.mu.Unlock()
 	if _, ok := s.uploads[id]; ok {
 		delete(s.uploads, id)
-		s.dirty = true
+		s.markUploadDeletedLocked(id)
 	}
 }
 
@@ -959,94 +998,191 @@ func (s *Store) loadAllFromDB() error {
 	return urows.Err()
 }
 
-// Flush writes all in-memory metadata, resources, and upload_queue entries to
-// SQLite in a single transaction if any changes occurred since the last flush.
+// Flush writes only changed and deleted metadata, resources, and upload_queue
+// entries to SQLite in a single WAL transaction.
 func (s *Store) Flush() error {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+
 	s.mu.Lock()
-	if !s.dirty {
+	cleared := s.clearPending
+	flushMeta := s.metadataDirty
+	hasChanges := cleared || flushMeta ||
+		len(s.dirtyResources) > 0 || len(s.deletedResources) > 0 ||
+		len(s.dirtyUploads) > 0 || len(s.deletedUploads) > 0
+	if !hasChanges {
 		s.mu.Unlock()
 		return nil
 	}
-	resources := make([]*Resource, 0, len(s.byID))
-	for _, r := range s.byID {
-		resources = append(resources, r.Clone())
+
+	var upsertedResources []*Resource
+	if len(s.dirtyResources) > 0 {
+		upsertedResources = make([]*Resource, 0, len(s.dirtyResources))
+		for id := range s.dirtyResources {
+			if r, ok := s.byID[id]; ok {
+				upsertedResources = append(upsertedResources, r.Clone())
+			}
+		}
 	}
+	var deletedResourceIDs []int64
+	if !cleared && len(s.deletedResources) > 0 {
+		deletedResourceIDs = make([]int64, 0, len(s.deletedResources))
+		for id := range s.deletedResources {
+			deletedResourceIDs = append(deletedResourceIDs, id)
+		}
+	}
+
 	var meta *Metadata
-	if s.metadata != nil {
+	if flushMeta && s.metadata != nil {
 		cp := *s.metadata
 		meta = &cp
 	}
-	uploads := make([]UploadEntry, 0, len(s.uploads))
-	for _, u := range s.uploads {
-		uploads = append(uploads, *u)
+
+	var upsertedUploads []UploadEntry
+	if len(s.dirtyUploads) > 0 {
+		upsertedUploads = make([]UploadEntry, 0, len(s.dirtyUploads))
+		for id := range s.dirtyUploads {
+			if u, ok := s.uploads[id]; ok {
+				upsertedUploads = append(upsertedUploads, *u)
+			}
+		}
 	}
-	s.dirty = false
+	var deletedUploadIDs []int64
+	if !cleared && len(s.deletedUploads) > 0 {
+		deletedUploadIDs = make([]int64, 0, len(s.deletedUploads))
+		for id := range s.deletedUploads {
+			deletedUploadIDs = append(deletedUploadIDs, id)
+		}
+	}
+
+	s.clearPending = false
+	s.metadataDirty = false
+	clear(s.dirtyResources)
+	clear(s.deletedResources)
+	clear(s.dirtyUploads)
+	clear(s.deletedUploads)
 	s.mu.Unlock()
+
+	requeue := func() {
+		s.requeueFlushFailure(
+			cleared,
+			upsertedResources,
+			deletedResourceIDs,
+			flushMeta,
+			upsertedUploads,
+			deletedUploadIDs,
+		)
+	}
 
 	tx, err := s.db.Begin()
 	if err != nil {
-		s.markDirty()
+		requeue()
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.Exec(`DELETE FROM resource; DELETE FROM metadata; DELETE FROM upload_queue;`); err != nil {
-		s.markDirty()
-		return err
-	}
-
-	stmt, err := tx.Prepare(`INSERT INTO resource (
-		id, remote_id, name, mime_type, created_time, modified_time, viewed_by_me_time,
-		file_extension, full_file_extension, md5_checksum, size, can_edit, trashed,
-		web_view_link, export_links, version, resource_key, target_id, target_resource_key,
-		file_mode_bits, uid, gid, link_target, xattrs, parent_path, path, state, last_update
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		s.markDirty()
-		return err
-	}
-	for _, r := range resources {
-		if _, err := stmt.Exec(
-			r.ID, nullStr(r.RemoteID), nullStr(r.Name), nullStr(r.MimeType),
-			r.CreatedTime, r.ModifiedTime, r.ViewedByMeTime,
-			nullStr(r.FileExtension), nullStr(r.FullFileExtension), nullStr(r.MD5Checksum),
-			nullInt(r.Size, r.HasSize), nullBool(r.CanEdit, r.HasCanEdit), boolInt(r.Trashed),
-			nullStr(r.WebViewLink), nullStr(r.ExportLinks), r.Version,
-			nullStr(r.ResourceKey), nullStr(r.TargetID), nullStr(r.TargetResourceKey),
-			nullInt(r.FileModeBits, r.HasFileModeBits), nullInt(r.UID, r.HasUID), nullInt(r.GID, r.HasGID),
-			nullStrCond(r.LinkTarget, r.HasLinkTarget), r.Xattrs, r.ParentPath, r.Path,
-			string(r.State), r.LastUpdate,
-		); err != nil {
-			stmt.Close()
-			s.markDirty()
-			return err
-		}
-	}
-	stmt.Close()
-
-	if meta != nil {
-		if _, err := tx.Exec(`INSERT INTO metadata (
-			id, display_name, storage_quota_limit, storage_quota_usage,
-			start_page_token, cache_size, last_update, clean_shutdown
-		) VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
-			meta.DisplayName, meta.StorageQuotaLimit, meta.StorageQuotaUsage,
-			meta.StartPageToken, meta.CacheSize, meta.LastUpdate, boolInt(meta.CleanShutdown),
-		); err != nil {
-			s.markDirty()
+	if cleared {
+		if _, err := tx.Exec(`DELETE FROM resource; DELETE FROM metadata; DELETE FROM upload_queue;`); err != nil {
+			requeue()
 			return err
 		}
 	}
 
-	if len(uploads) > 0 {
-		ustmt, err := tx.Prepare(`INSERT INTO upload_queue (id, resource_id, state, last_update) VALUES (?, ?, ?, ?)`)
+	if len(deletedResourceIDs) > 0 {
+		delStmt, err := tx.Prepare(`DELETE FROM resource WHERE id = ?`)
 		if err != nil {
-			s.markDirty()
+			requeue()
 			return err
 		}
-		for _, u := range uploads {
+		for _, id := range deletedResourceIDs {
+			if _, err := delStmt.Exec(id); err != nil {
+				delStmt.Close()
+				requeue()
+				return err
+			}
+		}
+		delStmt.Close()
+	}
+
+	if len(upsertedResources) > 0 {
+		stmt, err := tx.Prepare(`INSERT OR REPLACE INTO resource (
+			id, remote_id, name, mime_type, created_time, modified_time, viewed_by_me_time,
+			file_extension, full_file_extension, md5_checksum, size, can_edit, trashed,
+			web_view_link, export_links, version, resource_key, target_id, target_resource_key,
+			file_mode_bits, uid, gid, link_target, xattrs, parent_path, path, state, last_update
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			requeue()
+			return err
+		}
+		for _, r := range upsertedResources {
+			if _, err := stmt.Exec(
+				r.ID, nullStr(r.RemoteID), nullStr(r.Name), nullStr(r.MimeType),
+				r.CreatedTime, r.ModifiedTime, r.ViewedByMeTime,
+				nullStr(r.FileExtension), nullStr(r.FullFileExtension), nullStr(r.MD5Checksum),
+				nullInt(r.Size, r.HasSize), nullBool(r.CanEdit, r.HasCanEdit), boolInt(r.Trashed),
+				nullStr(r.WebViewLink), nullStr(r.ExportLinks), r.Version,
+				nullStr(r.ResourceKey), nullStr(r.TargetID), nullStr(r.TargetResourceKey),
+				nullInt(r.FileModeBits, r.HasFileModeBits), nullInt(r.UID, r.HasUID), nullInt(r.GID, r.HasGID),
+				nullStrCond(r.LinkTarget, r.HasLinkTarget), r.Xattrs, r.ParentPath, r.Path,
+				string(r.State), r.LastUpdate,
+			); err != nil {
+				stmt.Close()
+				requeue()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+
+	if flushMeta {
+		if meta == nil {
+			if !cleared {
+				if _, err := tx.Exec(`DELETE FROM metadata WHERE id = 1`); err != nil {
+					requeue()
+					return err
+				}
+			}
+		} else {
+			if _, err := tx.Exec(`INSERT OR REPLACE INTO metadata (
+				id, display_name, storage_quota_limit, storage_quota_usage,
+				start_page_token, cache_size, last_update, clean_shutdown
+			) VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+				meta.DisplayName, meta.StorageQuotaLimit, meta.StorageQuotaUsage,
+				meta.StartPageToken, meta.CacheSize, meta.LastUpdate, boolInt(meta.CleanShutdown),
+			); err != nil {
+				requeue()
+				return err
+			}
+		}
+	}
+
+	if len(deletedUploadIDs) > 0 {
+		delUStmt, err := tx.Prepare(`DELETE FROM upload_queue WHERE id = ?`)
+		if err != nil {
+			requeue()
+			return err
+		}
+		for _, id := range deletedUploadIDs {
+			if _, err := delUStmt.Exec(id); err != nil {
+				delUStmt.Close()
+				requeue()
+				return err
+			}
+		}
+		delUStmt.Close()
+	}
+
+	if len(upsertedUploads) > 0 {
+		ustmt, err := tx.Prepare(`INSERT OR REPLACE INTO upload_queue (id, resource_id, state, last_update) VALUES (?, ?, ?, ?)`)
+		if err != nil {
+			requeue()
+			return err
+		}
+		for _, u := range upsertedUploads {
 			if _, err := ustmt.Exec(u.ID, u.ResourceID, string(u.State), u.LastUpdate); err != nil {
 				ustmt.Close()
-				s.markDirty()
+				requeue()
 				return err
 			}
 		}
@@ -1054,16 +1190,98 @@ func (s *Store) Flush() error {
 	}
 
 	if err := tx.Commit(); err != nil {
-		s.markDirty()
+		requeue()
 		return err
+	}
+
+	s.lastFlush = flushStats{
+		txCount:           s.lastFlush.txCount + 1,
+		cleared:           cleared,
+		upsertedResources: len(upsertedResources),
+		deletedResources:  len(deletedResourceIDs),
+		flushedMetadata:   flushMeta,
+		upsertedUploads:   len(upsertedUploads),
+		deletedUploads:    len(deletedUploadIDs),
 	}
 	return nil
 }
 
-func (s *Store) markDirty() {
+func (s *Store) markResourceDirtyLocked(id int64) {
+	delete(s.deletedResources, id)
+	s.dirtyResources[id] = struct{}{}
+}
+
+func (s *Store) markResourceDeletedLocked(id int64) {
+	delete(s.dirtyResources, id)
+	s.deletedResources[id] = struct{}{}
+}
+
+func (s *Store) markUploadDirtyLocked(id int64) {
+	delete(s.deletedUploads, id)
+	s.dirtyUploads[id] = struct{}{}
+}
+
+func (s *Store) markUploadDeletedLocked(id int64) {
+	delete(s.dirtyUploads, id)
+	s.deletedUploads[id] = struct{}{}
+}
+
+func (s *Store) requeueFlushFailure(
+	cleared bool,
+	upsertedResources []*Resource,
+	deletedResourceIDs []int64,
+	flushMeta bool,
+	upsertedUploads []UploadEntry,
+	deletedUploadIDs []int64,
+) {
 	s.mu.Lock()
-	s.dirty = true
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if cleared {
+		s.clearPending = true
+		s.metadataDirty = true
+		clear(s.deletedResources)
+		clear(s.deletedUploads)
+		for id := range s.byID {
+			s.dirtyResources[id] = struct{}{}
+		}
+		for id := range s.uploads {
+			s.dirtyUploads[id] = struct{}{}
+		}
+		return
+	}
+	for _, r := range upsertedResources {
+		if _, exists := s.byID[r.ID]; exists {
+			if _, deleted := s.deletedResources[r.ID]; !deleted {
+				s.dirtyResources[r.ID] = struct{}{}
+			}
+		}
+	}
+	for _, id := range deletedResourceIDs {
+		if _, exists := s.byID[id]; !exists {
+			s.deletedResources[id] = struct{}{}
+		}
+	}
+	if flushMeta {
+		s.metadataDirty = true
+	}
+	for _, u := range upsertedUploads {
+		if _, exists := s.uploads[u.ID]; exists {
+			if _, deleted := s.deletedUploads[u.ID]; !deleted {
+				s.dirtyUploads[u.ID] = struct{}{}
+			}
+		}
+	}
+	for _, id := range deletedUploadIDs {
+		if _, exists := s.uploads[id]; !exists {
+			s.deletedUploads[id] = struct{}{}
+		}
+	}
+}
+
+func (s *Store) flushSnapshotStats() flushStats {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+	return s.lastFlush
 }
 
 func nullStr(s string) any {
