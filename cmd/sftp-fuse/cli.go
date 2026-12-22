@@ -18,7 +18,7 @@ import (
 type cliOptions struct {
 	showVersion        bool
 	fuseDebug          bool
-	configPath         string
+	configPaths        []string
 	sshConfigPath      string
 	hosts              []string
 	remotePath         string
@@ -58,12 +58,13 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs := flag.NewFlagSet("sftp-fuse", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
+	var configFlags multiStringFlag
 	var hostFlags multiStringFlag
 	var mountOpts multiStringFlag
 
 	fs.BoolVar(&opts.showVersion, "version", false, "show version and exit")
 	fs.BoolVar(&opts.fuseDebug, "d", false, "enable FUSE protocol debug logging")
-	fs.StringVar(&opts.configPath, "config", "", "TOML configuration path (default: $XDG_CONFIG_HOME/infra-fuse/sftp/config.toml)")
+	fs.Var(&configFlags, "config", "TOML configuration file or directory path (repeatable or comma-separated; defaults to $XDG_CONFIG_HOME/infra-fuse/sftp/*.toml)")
 	fs.StringVar(&opts.sshConfigPath, "ssh_config", "", "OpenSSH config path (default: ~/.ssh/config)")
 	fs.Var(&hostFlags, "host", "SSH host alias to mount under <mountpoint>/<host>/ (repeatable or comma-separated; overrides config host list)")
 	fs.StringVar(&opts.remotePath, "remote_path", "", "override remote root directory for all mounted hosts")
@@ -93,6 +94,17 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 		return nil, err
 	}
 	opts.mountOptsRaw = mountOpts
+
+	seenCfg := make(map[string]bool)
+	for _, raw := range configFlags {
+		for _, tok := range strings.Split(raw, ",") {
+			tok = strings.TrimSpace(tok)
+			if tok != "" && !seenCfg[tok] {
+				seenCfg[tok] = true
+				opts.configPaths = append(opts.configPaths, tok)
+			}
+		}
+	}
 
 	seen := make(map[string]bool)
 	for _, raw := range hostFlags {

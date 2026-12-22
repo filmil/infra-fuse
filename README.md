@@ -120,13 +120,21 @@ Mounting `sftp-fuse` at `~/m` exposes:
 
 ### Configuration and usage
 
-`sftp-fuse` reads `$XDG_CONFIG_HOME/infra-fuse/sftp/config.toml` (default `~/.config/infra-fuse/sftp/config.toml`) and resolves host aliases from `~/.ssh/config` (including `Include` directives).
+`sftp-fuse` discovers every `.toml` file under `$XDG_CONFIG_HOME/infra-fuse/sftp/` (default `~/.config/infra-fuse/sftp/`) and resolves host aliases from `~/.ssh/config` (including `Include` directives).
+When `config.toml` is present, `sftp-fuse` loads it first for shared defaults and merges additional `*.toml` files in alphabetical order.
+You can also pass `-config` multiple times, use comma-separated paths, or pass a directory path to merge separate host configuration files.
 Authentication tries `SSH_AUTH_SOCK` first, then configured `identity_files` and standard `~/.ssh/id_*` keys.
 
 Mount hosts directly from `~/.ssh/config`:
 
 ```sh
 sftp-fuse -host devbox -host prod1 ~/m
+```
+
+Or mount hosts defined across multiple configuration files:
+
+```sh
+sftp-fuse -config ~/.config/infra-fuse/sftp/work.toml -config ~/.config/infra-fuse/sftp/lab.toml ~/m
 ```
 
 Or define hosts and defaults in `~/.config/infra-fuse/sftp/config.toml`:

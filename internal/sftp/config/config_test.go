@@ -137,3 +137,114 @@ func TestDefaultConfigPathRespectsXDG(t *testing.T) {
 		t.Fatalf("DefaultConfigPath() = %q, want %q", got, want)
 	}
 }
+
+func TestLoadMultipleMergesFilesAndAllowlists(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "config.toml")
+	work := filepath.Join(dir, "work.toml")
+	lab := filepath.Join(dir, "lab.toml")
+
+	if err := os.WriteFile(base, []byte(`
+attr_cache_ttl = "12s"
+dir_cache_ttl = "9s"
+strict_host_key_checking = "accept-new"
+
+[ssh]
+allowlist = ["jump1"]
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(work, []byte(`
+[ssh]
+allowlist = ["jump1", "prod1"]
+
+[hosts.workbox]
+hostname = "work.example.com"
+user = "alice"
+remote_path = "/srv/work"
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lab, []byte(`
+dir_cache_ttl = "3s"
+
+[hosts.labbox]
+hostname = "10.0.0.9"
+port = 2222
+user = "lab"
+read_only = true
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := LoadMultiple([]string{base, work, lab})
+	if err != nil {
+		t.Fatalf("LoadMultiple: %v", err)
+	}
+	if cfg.AttrCacheTTL.Duration != 12*time.Second {
+		t.Errorf("AttrCacheTTL = %v, want 12s (must not be reset by later files)", cfg.AttrCacheTTL.Duration)
+	}
+	if cfg.DirCacheTTL.Duration != 3*time.Second {
+		t.Errorf("DirCacheTTL = %v, want 3s (explicitly overridden by lab.toml)", cfg.DirCacheTTL.Duration)
+	}
+	if cfg.StrictHostKeyChecking != StrictHostKeyAcceptNew {
+		t.Errorf("StrictHostKeyChecking = %q, want accept-new", cfg.StrictHostKeyChecking)
+	}
+	if len(cfg.SSH.Allowlist) != 2 || cfg.SSH.Allowlist[0] != "jump1" || cfg.SSH.Allowlist[1] != "prod1" {
+		t.Errorf("SSH.Allowlist = %v, want [jump1 prod1]", cfg.SSH.Allowlist)
+	}
+	if len(cfg.Hosts) != 2 || cfg.Hosts["workbox"] == nil || cfg.Hosts["labbox"] == nil {
+		t.Errorf("Hosts = %v, want workbox and labbox", cfg.Hosts)
+	}
+
+	// Passing the directory directly discovers config.toml first, then lab.toml and work.toml.
+	dirCfg, err := LoadMultiple([]string{dir})
+	if err != nil {
+		t.Fatalf("LoadMultiple(dir): %v", err)
+	}
+	if len(dirCfg.Hosts) != 2 || dirCfg.AttrCacheTTL.Duration != 12*time.Second {
+		t.Errorf("dirCfg = %+v", dirCfg)
+	}
+}
+
+func TestLoadMultipleRejectsDuplicateHostNames(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.toml")
+	b := filepath.Join(dir, "b.toml")
+
+	if err := os.WriteFile(a, []byte("[hosts.dup]\nhostname = \"a.example.com\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("[hosts.dup]\nhostname = \"b.example.com\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadMultiple([]string{a, b}); err == nil {
+		t.Fatalf("expected error for duplicate host name across config files")
+	}
+}
+
+func TestDiscoverConfigPathsOrdersPrimaryFirst(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"z.toml", "config.toml", "a.toml", "ignore.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(""), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths, err := DiscoverConfigPaths(dir)
+	if err != nil {
+		t.Fatalf("DiscoverConfigPaths: %v", err)
+	}
+	want := []string{
+		filepath.Join(dir, "config.toml"),
+		filepath.Join(dir, "a.toml"),
+		filepath.Join(dir, "z.toml"),
+	}
+	if len(paths) != len(want) {
+		t.Fatalf("paths = %v, want %v", paths, want)
+	}
+	for i := range want {
+		if paths[i] != want[i] {
+			t.Fatalf("paths[%d] = %q, want %q", i, paths[i], want[i])
+		}
+	}
+}
