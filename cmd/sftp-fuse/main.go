@@ -67,9 +67,14 @@ func run(args []string) int {
 		glog.Errorf("%s: resolving mountpoint %s: %v", sftpfs.DaemonName, opts.mountpoint, err)
 		return 1
 	}
-	if err := validateMountpoint(mountpoint); err != nil {
-		glog.Errorf("%s: %v", sftpfs.DaemonName, err)
-		return 1
+	// Never stat mountpoint in an adopted -supervise worker (fuse_fd >= 0):
+	// the supervisor already owns the mounted FUSE endpoint, so os.Stat would
+	// self-deadlock waiting for this worker to serve FUSE_GETATTR.
+	if opts.fuseFD < 0 {
+		if err := validateMountpoint(mountpoint); err != nil {
+			glog.Errorf("%s: %v", sftpfs.DaemonName, err)
+			return 1
+		}
 	}
 
 	mountOpts, forceRO := buildMountOptions(opts)
