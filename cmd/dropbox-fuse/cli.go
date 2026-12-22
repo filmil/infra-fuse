@@ -11,12 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filmil/infra-fuse/pkg/logging"
 	"github.com/filmil/infra-fuse/third_party/fuse"
 )
 
 // cliOptions holds parsed command-line arguments for dropbox-fuse.
 type cliOptions struct {
 	showVersion     bool
+	log             logging.Options
 	verbose         bool
 	debug           bool
 	fuseDebug       bool
@@ -47,6 +49,7 @@ func (m *multiStringFlag) Set(v string) error {
 
 func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	opts := &cliOptions{
+		log:         logging.DefaultOptions(),
 		supervise:   runtime.GOOS == "linux",
 		hangTimeout: time.Minute,
 		fuseFD:      -1,
@@ -61,8 +64,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	var mountOpts multiStringFlag
 
 	fs.BoolVar(&opts.showVersion, "version", false, "show version and exit")
-	fs.BoolVar(&opts.verbose, "verbose", false, "enable verbose logging")
-	fs.BoolVar(&opts.debug, "debug", false, "enable debug logging (implies -verbose)")
+	logging.RegisterFlags(fs, &opts.log)
 	fs.BoolVar(&opts.fuseDebug, "d", false, "enable FUSE protocol debug logging")
 	fs.Var(&configFlags, "config", "TOML configuration file or directory path (repeatable or comma-separated; defaults to $XDG_CONFIG_HOME/infra-fuse/dropbox/*.toml)")
 	fs.Var(&acctFlags, "account", "Dropbox account name from config to mount (repeatable or comma-separated; omit to mount all configured accounts)")
@@ -89,9 +91,11 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
-	if opts.debug {
-		opts.verbose = true
+	if err := opts.log.Validate(); err != nil {
+		return nil, err
 	}
+	opts.debug = opts.log.Debug
+	opts.verbose = opts.log.Verbose || opts.log.Debug
 	opts.mountOptsRaw = mountOpts
 
 	opts.configPaths = dedupeCSV(configFlags)
