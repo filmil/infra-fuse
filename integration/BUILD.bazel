@@ -31,3 +31,14 @@ sh_test(
     ],
     data = ["@infra_fuse//cmd/sftp-fuse"],
 )
+
+sh_test(
+    name = "dropbox_fuse_version_test",
+    size = "small",
+    srcs = ["version_test.sh"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/dropbox-fuse)",
+        "dropbox-fuse",
+    ],
+    data = ["@infra_fuse//cmd/dropbox-fuse"],
+)

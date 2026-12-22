@@ -9,6 +9,7 @@ It currently ships two fortified multi-target daemons:
 
 - `gdrive-fuse`: a multi-account Go port of `google-drive-ocamlfuse`.
 - `sftp-fuse`: a multi-host resilient SFTP FUSE daemon that survives Wi-Fi and VPN drops.
+- `dropbox-fuse`: a multi-account fortified Dropbox FUSE daemon sharing the swappable cache subsystem.
 
 ## Architecture
 
@@ -175,6 +176,33 @@ read_only = false
 sftp-fuse ~/m
 ```
 
+## `dropbox-fuse`
+
+`dropbox-fuse` mounts one or more Dropbox accounts under a single root mount point (for example `~/d/<account>/`).
+It uses the same `pkg/supervise` and `pkg/journal` crash-recovery fortification and shares the swappable metadata cache (`sqlite`, `snapshot`, `sqlite-lru`), LRU disk content cache, and streaming `MemoryBuffers` with `gdrive-fuse`.
+
+### Configuration and usage
+
+`dropbox-fuse` uses its own XDG Base Directory paths:
+
+- Config: `$XDG_CONFIG_HOME/infra-fuse/dropbox/*.toml` (default `~/.config/infra-fuse/dropbox/`)
+- Data: `$XDG_DATA_HOME/infra-fuse/dropbox/<account>/`
+- Cache: `$XDG_CACHE_HOME/infra-fuse/dropbox/<subdir>/`
+
+Each account supports `token_helper`, OAuth2 `refresh_token` + `app_key`, or `access_token`, as well as `root_path` and `mount_subdir`.
+
+```toml
+metadata_cache_backend = "snapshot"
+
+[accounts.personal]
+token_helper = "pass show dropbox/personal-token"
+mount_subdir = "personal"
+```
+
+```sh
+dropbox-fuse ~/d
+```
+
 ## Building and testing
 
 Every build tool comes from `MODULE.bazel`.
@@ -191,7 +219,7 @@ cd integration && bazel test --registry=https://bcr.bazel.build //...
 Build the daemon binaries directly:
 
 ```sh
-bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse
+bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse
 ```
 
 ## Registry notice
