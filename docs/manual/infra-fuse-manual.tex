@@ -1,0 +1,203 @@
+% SPDX-License-Identifier: Apache-2.0
+% infra-fuse-manual.tex: IEEE two-column user and operator manual.
+\documentclass[journal,10pt]{IEEEtran}
+\usepackage{cite}
+\usepackage{ifthen}
+\usepackage{graphicx}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,shapes.geometric,positioning,fit,backgrounds,calc}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*,topsep=2pt,itemsep=1pt}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks,bookmarks=true,
+            pdfauthor={infra-fuse Contributors},
+            pdftitle={infra-fuse User and Operator Manual}]{hyperref}
+
+% --- Framed greyscale-safe code listings (captionpos=b per IEEEtran rule) ---
+\definecolor{kwblue}{RGB}{20,60,150}
+\definecolor{cmtgreen}{RGB}{70,110,70}
+\definecolor{strred}{RGB}{150,45,35}
+\definecolor{framegray}{gray}{0.70}
+\definecolor{bgshade}{gray}{0.97}
+
+\lstdefinestyle{tomlcode}{
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\bfseries\color{kwblue},
+  commentstyle=\itshape\color{cmtgreen},
+  stringstyle=\color{strred},
+  morekeywords={true,false},
+  morecomment=[l]{\#},
+  morestring=[b]",
+  frame=single,
+  rulecolor=\color{framegray},
+  framesep=3pt,
+  captionpos=b,
+  abovecaptionskip=6pt,
+  xleftmargin=3.4pt,
+  xrightmargin=3.4pt,
+  backgroundcolor=\color{bgshade},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  breaklines=true,
+  breakatwhitespace=true,
+  float=tbp,
+}
+
+\lstdefinestyle{shellcode}{
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\bfseries\color{kwblue},
+  commentstyle=\itshape\color{cmtgreen},
+  stringstyle=\color{strred},
+  morekeywords={bazel,cd,cat,ls,echo,systemctl,gdrive-fuse,sftp-fuse,dropbox-fuse,webdav-fuse,cloud-fuse,backup-fuse},
+  morecomment=[l]{\#},
+  morestring=[b]",
+  frame=single,
+  rulecolor=\color{framegray},
+  framesep=3pt,
+  captionpos=b,
+  abovecaptionskip=6pt,
+  xleftmargin=3.4pt,
+  xrightmargin=3.4pt,
+  backgroundcolor=\color{bgshade},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  breaklines=true,
+  breakatwhitespace=true,
+  float=tbp,
+}
+
+\lstset{style=tomlcode}
+
+% --- Actionable environments ---
+\theoremstyle{definition}
+\newtheorem{recipe}{Recipe}[section]
+\newtheorem{example}{Example}[section]
+\theoremstyle{remark}
+\newtheorem*{tip}{Tip}
+\newtheorem*{pitfall}{Pitfall}
+
+% --- Shorthands ---
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\term}[1]{\emph{#1}}
+
+% --- TikZ house styles (shorten keeps arrows clear of borders) ---
+\tikzset{
+  box/.style={draw,rounded corners=1.5pt,align=center,inner sep=3.5pt,
+              minimum height=6.5mm,font=\scriptsize},
+  sbox/.style={box,fill=blue!8},
+  act/.style={box,fill=green!10},
+  mem/.style={box,fill=orange!12},
+  warnb/.style={box,fill=red!8},
+  ghost/.style={box,fill=black!5},
+  fl/.style={-{Stealth[length=4pt]},shorten >=2.5pt,shorten <=2.5pt},
+  fld/.style={-{Stealth[length=4pt]},dashed,shorten >=2.5pt,shorten <=2.5pt},
+}
+
+% --- Release build stamp ---
+\newcommand{\buildstamp}{Development build.}
+\InputIfFileExists{buildstamp.tex}{}{}
+
+\title{infra-fuse: Fortified Multi-Target FUSE Daemons\\
+{\large Architecture, Configuration, and Operations Manual}}
+
+\author{infra-fuse Contributors%
+\thanks{This manual documents the fortified FUSE daemons built in the
+\code{infra-fuse} repository: \code{gdrive-fuse}, \code{sftp-fuse},
+\code{dropbox-fuse}, \code{webdav-fuse}, \code{cloud-fuse}, and
+\code{backup-fuse}. All examples follow workstation \code{workstation-01}
+operated by user \code{alex}.}%
+\thanks{\buildstamp}}
+
+\markboth{infra-fuse Manual~~$\cdot$~~2026}{Fortified Multi-Target FUSE Daemons}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+User-space network filesystems often wedge shells and lose open file
+handles when links drop or server processes crash.
+The \code{infra-fuse} repository addresses this failure mode with six
+Go FUSE daemons built hermetically with Bazel.
+Each daemon separates kernel mount ownership from request serving using a
+supervisor process, an inherited \code{/dev/fuse} descriptor, and an
+in-memory \code{memfd} journal.
+All six daemons share a common mount layout with live \code{.status/}
+files, XDG configuration discovery, external token helpers, and uniform
+\code{glog} flags.
+Cloud daemons also share a three-tier cache combining swappable metadata
+backends, bounded LRU disk storage, and streaming read-ahead buffers.
+This manual explains the shared architecture, per-daemon setup, and daily
+operations through one running workstation example.
+\end{abstract}
+
+\begin{IEEEkeywords}
+FUSE, user-space filesystems, crash recovery, process supervision,
+Google Drive, SFTP, Dropbox, WebDAV, object storage, backup archives.
+\end{IEEEkeywords}
+
+{\footnotesize\tableofcontents}
+
+\input{sections/01_intro.tex}
+\input{sections/02_architecture.tex}
+\input{sections/03_layout_and_status.tex}
+\input{sections/04_configuration_and_auth.tex}
+\input{sections/05_logging_and_cli.tex}
+\input{sections/06_caching.tex}
+\input{sections/07_gdrive_fuse.tex}
+\input{sections/08_sftp_fuse.tex}
+\input{sections/09_dropbox_and_webdav.tex}
+\input{sections/10_cloud_and_backup.tex}
+\input{sections/11_operations_and_building.tex}
+\input{sections/12_conclusion.tex}
+
+\begin{thebibliography}{10}
+\bibitem{fuse}
+M.~Szeredi, ``FUSE: Filesystem in Userspace,'' Linux Kernel Documentation,
+\url{https://www.kernel.org/doc/html/latest/filesystems/fuse.html}.
+
+\bibitem{upspin}
+R.~Pike et al., ``Upspin: A Framework for Naming Everyone's Everything,''
+and F.~Filmar, \code{upspinfs} fortified supervision model,
+\url{https://github.com/filmil/upspin}.
+
+\bibitem{ocamlfuse}
+A.~Strada, ``google-drive-ocamlfuse: FUSE filesystem over Google Drive,''
+\url{https://github.com/astrada/google-drive-ocamlfuse}.
+
+\bibitem{rfc4918}
+L.~Dusseault, ``HTTP Extensions for Web Distributed Authoring and
+Versioning (WebDAV),'' IETF RFC 4918, June 2007.
+
+\bibitem{xdg}
+W.~Bastian, R.~Lortie, and L.~Poettering, ``XDG Base Directory
+Specification,'' freedesktop.org, Version 0.8.
+
+\bibitem{sftp}
+T.~Ylonen and S.~Lehtinen, ``SSH File Transfer Protocol,'' IETF SECSH
+Working Group, Version 3.
+
+\bibitem{restic}
+A.~Neumann et al., ``restic: Fast, secure, efficient backup program,''
+\url{https://restic.net/}.
+
+\bibitem{borg}
+T.~Waldmann et al., ``BorgBackup: Deduplicating archiver with compression
+and authenticated encryption,'' \url{https://www.borgbackup.org/}.
+\end{thebibliography}
+
+\end{document}

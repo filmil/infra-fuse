@@ -31,6 +31,10 @@ Read `README.md` first to understand the repository layout and build commands.
 - Never use `glog.Fatalf`; log at `glog.Errorf` and call `os.Exit(1)` instead.
 - Document every exported symbol, config field, CLI flag, and exit status.
 - Write unit tests for every new package and feature.
+- Keep the IEEEtran manual in `docs/manual/` (`//docs/manual:infra-fuse-manual`)
+  in sync whenever you add or change a daemon, CLI flag, configuration schema,
+  cache backend, or `.status/` field, and verify it builds with
+  `bazel build //docs/manual:infra-fuse-manual`.
 
 ## Git and pull requests
 

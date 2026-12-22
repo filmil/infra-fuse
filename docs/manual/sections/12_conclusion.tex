@@ -1,0 +1,25 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{Conclusion}
+\label{sec:conclusion}
+
+The six daemons in \code{infra-fuse} turn disparate remote storage
+systems into uniform, crash-resilient local filesystems.
+User \code{alex} edits files in Google Drive, tails logs over SFTP,
+uploads assets to R2, and restores files from \code{restic}.
+Across all six mounts, the operational model stays identical.
+\begin{itemize}
+\item Separate mount ownership from serving via \code{pkg/supervise} and
+  \code{pkg/journal}.
+\item Expose live non-blocking health metrics under \code{.status/},
+  including \code{fuse\_control\_path}.
+\item Store configuration in XDG directories and retrieve secrets via
+  external helpers rather than plaintext config values.
+\item Accept uniform \code{pkg/logging} flags and exit codes across
+  every binary.
+\end{itemize}
+
+Keeping this manual accurate alongside the codebase is part of every
+change.
+Whenever a contributor adds a daemon, flag, cache backend, or status
+field, the matching section in \code{docs/manual/sections/} is updated
+and rebuilt with Bazel so every release ships an up-to-date PDF manual.

@@ -1,0 +1,69 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{\code{dropbox-fuse} and \code{webdav-fuse}}
+\label{sec:dropbox-webdav}
+
+Both \code{dropbox-fuse} and \code{webdav-fuse} reuse the swappable
+metadata cache, LRU disk cache, and \code{MemoryBuffers} engine from
+\code{internal/gdrive/cache} while keeping separate XDG configuration
+and cache trees.
+
+\subsection{\code{dropbox-fuse}}
+
+\code{dropbox-fuse} mounts one or more Dropbox accounts at
+\code{\textasciitilde/d/<account>/} over Dropbox API v2.
+Configuration lives in
+\code{\$XDG\_CONFIG\_HOME/}\allowbreak\code{infra-fuse/dropbox/*.toml}.
+Each account under \code{[accounts.<name>]} accepts
+\code{token\_helper}, OAuth2 \code{refresh\_token} plus \code{app\_key},
+or \code{access\_token}, together with optional \code{root\_path} and
+\code{mount\_subdir}.
+
+Directory metadata synchronizes incrementally using Dropbox list-folder
+cursors.
+Large writes stream through Dropbox chunked upload sessions so files
+exceeding single-request size limits upload reliably.
+Before mounting, the supervisor checks \code{GetCurrentAccount} so
+expired credentials fail fast before attaching \code{/dev/fuse}.
+
+\begin{lstlisting}[style=tomlcode,caption={\code{dropbox-fuse} configuration on workstation-01.}]
+# ~/.config/infra-fuse/dropbox/config.toml
+metadata_cache_backend = "snapshot"
+
+[accounts.personal]
+token_helper = "pass show dropbox/personal"
+mount_subdir = "personal"
+\end{lstlisting}
+
+\subsection{\code{webdav-fuse}}
+
+\code{webdav-fuse} mounts RFC~4918 WebDAV endpoints \cite{rfc4918}
+(Nextcloud, ownCloud, Fastmail, and Apache/Nginx DAV) at
+\code{\textasciitilde/w/<endpoint>/}.
+Configuration lives in
+\code{\$XDG\_CONFIG\_HOME/}\allowbreak\code{infra-fuse/webdav/*.toml}.
+Its pure-Go client implements \code{PROPFIND} (depths 0 and 1),
+\code{GET} with HTTP \code{Range}, \code{PUT}, \code{MKCOL},
+\code{DELETE}, and \code{MOVE}.
+
+Each endpoint under \code{[endpoints.<name>]} supports HTTP Basic
+authentication (\code{username} with \code{password\_file} or
+\code{password\_command}) or OAuth2 Bearer tokens via
+\code{token\_helper}.
+At startup, \code{webdav-fuse} verifies connectivity with a depth-0
+\code{PROPFIND} unless \code{-skip\_login\_check} is set.
+
+\begin{lstlisting}[style=tomlcode,caption={Multi-endpoint \code{webdav-fuse} setup for Nextcloud and Fastmail.}]
+# ~/.config/infra-fuse/webdav/config.toml
+metadata_cache_backend = "snapshot"
+
+[endpoints.nextcloud]
+url = "https://cloud.example.com/remote.php/dav/files/alex/"
+username = "alex"
+password_command = "pass show nextcloud/app-password"
+
+[endpoints.fastmail]
+url = "https://myfiles.fastmail.com/"
+username = "alex@example.com"
+password_file = "~/.config/infra-fuse/webdav/fastmail.pass"
+read_only = true
+\end{lstlisting}

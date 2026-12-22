@@ -1,0 +1,49 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{\code{sftp-fuse}: Resilient SSH and SFTP Fleet Mounts}
+\label{sec:sftp}
+
+Traditional \code{sshfs} mounts hang processes and leave stale mount
+points whenever a laptop sleeps or switches VPN tunnels.
+\code{sftp-fuse} solves this by pairing \code{pkg/supervise} with a
+per-host \code{SessionManager} that runs SSH keepalive probes and
+reconnects with exponential backoff \cite{sftp}.
+
+\subsection{SSH Config Resolution and Authentication}
+
+\code{sftp-fuse} reads \code{\$XDG\_CONFIG\_HOME/infra-fuse/sftp/*.toml}
+and resolves host aliases from \code{\textasciitilde/.ssh/config},
+including \code{Include} directives.
+Authentication tries \code{SSH\_AUTH\_SOCK} first, followed by
+configured \code{identity\_files} and standard
+\code{\textasciitilde/.ssh/id\_*} keys.
+Before mounting, \code{sftp-fuse} verifies SSH login and
+\code{remote\_path} access on every configured host and exits with
+status \code{1} if login fails.
+Operators can pass \code{-skip\_login\_check} to mount hosts that start
+offline.
+
+\begin{lstlisting}[style=tomlcode,caption={Multi-host \code{sftp-fuse} configuration on workstation-01.}]
+# ~/.config/infra-fuse/sftp/config.toml
+attr_cache_ttl = "5s"
+dir_cache_ttl = "5s"
+keepalive_interval = "15s"
+strict_host_key_checking = "yes"
+
+[hosts.devbox]
+remote_path = "/srv/work"
+
+[hosts.prod1]
+remote_path = "/var/log"
+mount_subdir = "prod1-logs"
+read_only = true
+\end{lstlisting}
+
+\subsection{Reconnection and Observability}
+
+Each host runs an independent dial loop guarded by a per-host mutex so
+concurrent readers never race on reconnect backoff.
+When keepalive probes miss their deadline, \code{SessionManager} tears
+down the dead TCP connection and transitions the host state to
+\code{reconnecting} in \code{.status/hosts} and \code{.status/<host>}.
+Once connectivity returns, the worker re-establishes SFTP without
+unmounting \code{\textasciitilde/m/}.

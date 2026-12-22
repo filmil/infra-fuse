@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_latex_host//latex:defs.bzl", "latex_document")
+
+# Generates buildstamp.tex from Bazel workspace status when built with
+# --config=release (--stamp), or a development placeholder otherwise.
+genrule(
+    name = "buildstamp",
+    outs = ["buildstamp.tex"],
+    cmd = r"""
+set -eu
+commit=""
+tag=""
+bdate=""
+if [ -f bazel-out/stable-status.txt ]; then
+    commit="$$(awk '$$1=="STABLE_GIT_COMMIT"{print $$2}' bazel-out/stable-status.txt | cut -c1-12)"
+    tag="$$(awk '$$1=="STABLE_RELEASE_TAG"{print $$2}' bazel-out/stable-status.txt)"
+    bdate="$$(awk '$$1=="STABLE_BUILD_TIME"{print $$2}' bazel-out/stable-status.txt | cut -c1-10)"
+fi
+if [ -n "$$tag" ]; then
+    printf '%s\n' "\\renewcommand{\\buildstamp}{Release $${tag}, commit $${commit:-unknown}, built \\mbox{$${bdate:-unknown}}.}" > "$@"
+elif [ -n "$$commit" ]; then
+    printf '%s\n' "\\renewcommand{\\buildstamp}{Commit $${commit}, built \\mbox{$${bdate:-unknown}}.}" > "$@"
+else
+    printf '%s\n' "\\renewcommand{\\buildstamp}{Development build.}" > "$@"
+fi
+""",
+    stamp = -1,
+)
+
+# IEEEtran two-column user and operator manual for all infra-fuse daemons.
+latex_document(
+    name = "infra-fuse-manual",
+    main = "infra-fuse-manual.tex",
+    visibility = ["//visibility:public"],
+    deps = glob(["sections/*.tex"]) + [":buildstamp"],
+)

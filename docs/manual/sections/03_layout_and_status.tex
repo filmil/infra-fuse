@@ -1,0 +1,80 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{Unified Mount Layout and Observability}
+\label{sec:layout}
+
+Mounting six separate backends becomes manageable when every mount point
+follows the same directory layout.
+On \code{workstation-01}, every mounted directory exposes target
+subdirectories alongside three synthetic root entries.
+
+\subsection{Root Directory Structure}
+
+At any mount root \code{<mountpoint>}, the daemon serves:
+\begin{itemize}
+\item \code{<target>/}: one subdirectory per configured account, SSH
+  host, WebDAV endpoint, cloud profile, or backup repository.
+\item \code{.status/}: a read-only virtual directory generated directly
+  from in-memory state without blocking on network calls.
+\item \code{README.md}: a read-only guide listing mounted targets and
+  layout rules.
+\item \code{AGENTS.md}: concise read-only instructions explaining how
+  automated coding agents should inspect \code{.status/} and browse the
+  mount safely.
+\end{itemize}
+
+Target names cannot equal \code{.status}, \code{README.md}, or
+\code{AGENTS.md}, and cannot contain path separators.
+
+\subsection{Renaming Targets with \code{mount\_subdir}}
+
+Every daemon supports the \code{mount\_subdir} option to decouple the
+internal configuration key from the visible mount subdirectory name.
+All configured targets in one mount check for collisions at startup and
+refuse duplicate directory names.
+
+\begin{example}
+Alex stores two configurations for \code{alex@corp.example} in
+\code{gdrive-fuse}: one mounts the full Drive under
+\code{\textasciitilde/g/alex@corp.example/}, and the second sets
+\code{root\_folder = "Finance"} with \code{mount\_subdir = "finance"}.
+Each mount receives its own isolated cache directory under
+\code{\$XDG\_CACHE\_HOME/gdfuse/}.
+\end{example}
+
+\subsection{Live Diagnostics Under \code{.status/}}
+
+Every daemon serves three kinds of files inside \code{.status/}:
+\begin{enumerate}
+\item \code{.status/daemon}: key-value lines reporting daemon name,
+  release version, git commit SHA, worker PID, uptime, supervision mode,
+  mount point, \code{hang\_timeout}, and \code{fuse\_control\_path}.
+\item \code{.status/<plural>}: a tab-separated summary table
+  (\code{accounts}, \code{hosts}, \code{endpoints}, \code{profiles}, or
+  \code{repos}) for shell scripts and monitoring tools.
+\item \code{.status/<target>}: detailed key-value metrics for one target,
+  including cache usage, sync state, latency or backup age, and
+  \code{last\_error}.
+\end{enumerate}
+
+The \code{fuse\_control\_path} field records the sysfs control directory
+\code{/sys/fs/fuse/connections/<minor>} for the active mount.
+Operators use this path to inspect pending kernel requests or issue an
+emergency abort without guessing device minor numbers.
+
+\begin{lstlisting}[style=shellcode,caption={Inspecting daemon health and FUSE control path on workstation-01.}]
+$ cat ~/m/.status/daemon
+daemon: sftp-fuse
+version: v0.2.0
+pid: 18421
+mode: supervised
+mountpoint: /home/alex/m
+fuse_control_path: /sys/fs/fuse/connections/49
+hang_timeout: 1m0s
+\end{lstlisting}
+
+\begin{tip}
+Read \code{.status/} files before running \code{ls} on a remote target
+when diagnosing network trouble.
+Because \code{.status/} reads only process memory, it returns
+immediately even while a remote server is unreachable.
+\end{tip}

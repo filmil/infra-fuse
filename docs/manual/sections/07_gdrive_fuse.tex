@@ -1,0 +1,52 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{\code{gdrive-fuse}: Google Drive Mounts}
+\label{sec:gdrive}
+
+\code{gdrive-fuse} is a multi-account Go port of
+\code{google-drive-ocamlfuse} \cite{ocamlfuse} communicating over Google
+Drive API v3.
+Each mounted account appears at \code{\textasciitilde/g/<account>/}
+alongside special folders \code{.Trash/}, \code{.shared/}, and
+\code{lost+found/}.
+
+\subsection{Configuration and Legacy Compatibility}
+
+\code{gdrive-fuse} reads three configuration layouts:
+\begin{enumerate}
+\item A multi-account TOML file at
+  \code{\$XDG\_CONFIG\_HOME/gdfuse/config.toml} (or via \code{-config})
+  using \code{[accounts.<label>]} tables and shared defaults.
+\item Per-account TOML v1 files (\code{config\_version = 1}) under
+  \code{\$XDG\_CONFIG\_HOME/gdfuse/<label>/config}.
+\item Existing legacy \code{\textasciitilde/.gdfuse/<label>/config} and
+  \code{state} files, migrating older \code{key=value} files safely
+  with a \code{.bak} backup.
+\end{enumerate}
+
+\begin{lstlisting}[style=tomlcode,caption={Multi-account configuration for \code{gdrive-fuse} on workstation-01.}]
+# ~/.config/gdfuse/config.toml
+[cache]
+metadata_cache_backend = "snapshot"
+max_cache_size_mb = 1024
+
+[accounts."alex@gmail.com"]
+[accounts."alex@corp.example"]
+[accounts."corp-finance"]
+config_path = "~/.config/gdfuse/alex@corp.example/config"
+[accounts."corp-finance".mount]
+root_folder = "Finance"
+mount_subdir = "finance"
+\end{lstlisting}
+
+\subsection{Authentication and Sync}
+
+\code{gdrive-fuse} supports desktop OAuth2 loopback authorization,
+\code{-headless}, \code{-device}, Google service accounts
+(\code{-serviceaccountpath}, \code{-serviceaccountuser}), the GAE proxy
+flow, and external token helpers (\code{[auth] token\_helper} or
+\code{-token\_helper}).
+After startup, the engine polls \code{changes.list} every
+\code{metadata\_cache\_time} seconds so unchanged directories stay
+cached without full re-listings.
+Writes support \code{async\_upload\_queue} with bounded worker
+concurrency and crash-safe flush on worker restart.

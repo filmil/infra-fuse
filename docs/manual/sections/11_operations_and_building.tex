@@ -1,0 +1,73 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{Building, Releases, and Operations}
+\label{sec:ops}
+
+Every build tool in \code{infra-fuse} is declared in \code{MODULE.bazel}
+so builds stay reproducible across workstations and continuous
+integration.
+
+\subsection{Hermetic Bazel Build and Test Workflow}
+
+The \code{.bazelrc} file disables host C/C++ toolchain detection with
+\code{BAZEL\_DO\_NOT\_DETECT\_CPP\_TOOLCHAIN=1}.
+Go builds use \code{rules\_go} and \code{hermetic\_cc\_toolchain}, while
+this manual builds with \code{rules\_latex\_host}.
+
+\begin{lstlisting}[style=shellcode,caption={Building daemons, running race tests, and compiling this manual.}]
+bazel build //...
+bazel test //...
+bazel test --@rules_go//go/config:race //pkg/... //internal/... //cmd/...
+bazel build -c opt --config=release //docs/manual:infra-fuse-manual
+cd integration && bazel test --registry=https://bcr.bazel.build //...
+\end{lstlisting}
+
+\subsection{Release Packaging and Attestations}
+
+The \code{Tag and Release} workflow cuts semantic version tags from
+\code{main} and cross-compiles all daemons for Linux and macOS on
+\code{amd64} and \code{arm64}.
+It stamps release metadata through \code{tools/workspace\_status.sh},
+builds this PDF manual, generates SLSA provenance attestations, and
+publishes the Bazel module to \code{filmil/bazel-registry}.
+
+\subsection{Running Daemons Under \code{systemd}}
+
+On Linux workstations, Alex runs each daemon as a \code{systemd} user
+service with \code{Type=simple} and \code{Restart=on-failure}.
+Because \code{-supervise=true} handles worker crashes internally,
+\code{systemd} only restarts the supervisor if the outer process exits.
+Clean shutdown sends \code{SIGTERM}, which unmounts gracefully when
+stopped.
+
+\subsection{Emergency Unmount and Troubleshooting}
+
+Table~\ref{tab:troubleshooting} summarizes common operational symptoms
+and direct remedies.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Operational Troubleshooting Reference Across All Six Daemons}
+\label{tab:troubleshooting}
+\begin{tabular}{@{} >{\raggedright\arraybackslash}p{0.28\textwidth} >{\raggedright\arraybackslash}p{0.31\textwidth} >{\raggedright\arraybackslash}p{0.36\textwidth} @{}}
+\toprule
+\textbf{Symptom} & \textbf{Diagnosis} & \textbf{Remediation} \\
+\midrule
+Mount unresponsive, \code{fusermount -u} hangs & Check \code{fuse\_control\_path} in \code{.status/daemon} & Write \code{1} to \code{<fuse\_control\_path>/abort}, then unmount \\
+Worker restarts repeatedly under \code{-supervise} & Run with \code{-logtostderr -v=2} & Inspect startup auth and config errors in stderr logs \\
+\code{sftp-fuse} refuses to mount offline host & Startup login preflight failed & Fix SSH reachability or pass \code{-skip\_login\_check} \\
+\code{backup-fuse} rejects config file & Plaintext \code{password} key present & Switch to \code{password\_file} or \code{password\_command} \\
+High RAM on large Google Drive & \code{sqlite} keeps all metadata in memory & Switch to \code{-cache\_backend=sqlite-lru} \\
+Writes fail with \code{ENOSPC} on \code{cloud-fuse} & Uncommitted writes hit write-back cap & Raise \code{max\_writeback\_cache\_mb} or flush open files \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{recipe}[Aborting a Wedged Kernel FUSE Session]
+When a mount point is unresponsive and \code{fusermount -u} blocks, read
+\code{fuse\_control\_path} from \code{.status/daemon} (or look up the
+mount minor in \code{/proc/self/mountinfo}).
+Writing \code{1} to \code{/sys/fs/fuse/connections/<minor>/abort}
+immediately aborts all pending kernel requests with \code{ECONNABORTED}
+so the mount point can be unmounted cleanly.
+\end{recipe}

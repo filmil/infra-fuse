@@ -222,6 +222,14 @@ Build the daemon binaries directly:
 bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse
 ```
 
+Build the IEEEtran PDF user and operator manual:
+
+```sh
+bazel build -c opt --config=release //docs/manual:infra-fuse-manual
+```
+
+Release builds publish `infra-fuse-manual.pdf` alongside the binary archives in each GitHub Release.
+
 ## Registry notice
 
 > None of the modules published here are published with any sort of guarantee

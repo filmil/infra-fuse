@@ -1,0 +1,80 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{Introduction}
+\label{sec:intro}
+
+\IEEEPARstart{N}{etwork} filesystems mounted in user space through FUSE
+fail in two familiar ways.
+When a laptop switches Wi-Fi networks or a VPN drops, an ordinary daemon
+blocks in a network call while the Linux kernel waits for a reply.
+Any shell or editor reading that mount point freezes until an operator
+kills the daemon and runs a lazy unmount.
+When the daemon exits or crashes, the mount breaks with
+\code{ENOTCONN} and every open file descriptor becomes useless.
+
+The \code{infra-fuse} project solves both problems across six storage
+backends.
+Every daemon splits kernel mount ownership from request serving on Linux,
+using the supervision architecture introduced in \code{upspinfs}
+\cite{upspin}.
+A lightweight supervisor holds the \code{/dev/fuse} file descriptor open
+and restarts the worker whenever it crashes or stalls.
+Open kernel node IDs, open file handles, and pending local writes survive
+each restart through an in-memory journal.
+
+\subsection{Available Programs}
+
+Table~\ref{tab:programs} lists the six daemons shipped in this
+repository.
+Each binary mounts multiple accounts, hosts, endpoints, profiles, or
+repositories under a single root mount point.
+All six programs build hermetically in Go with Bazel and require no host
+C compiler.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Summary of \code{infra-fuse} Daemons, Default Config Locations, and Capabilities}
+\label{tab:programs}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Program} & \textbf{Mount Layout} & \textbf{Default XDG Config} & \textbf{Primary Use Case} \\
+\midrule
+\code{gdrive-fuse} & \code{\textasciitilde/g/<account>/} & \code{\$XDG\_CONFIG\_HOME/gdfuse/} & Multi-account Google Drive API v3 mount \\
+\code{sftp-fuse} & \code{\textasciitilde/m/<host>/} & \code{\$XDG\_CONFIG\_HOME/infra-fuse/sftp/} & Resilient multi-host SSH and SFTP fleet mount \\
+\code{dropbox-fuse} & \code{\textasciitilde/d/<account>/} & \code{\$XDG\_CONFIG\_HOME/infra-fuse/dropbox/} & Multi-account Dropbox API v2 mount \\
+\code{webdav-fuse} & \code{\textasciitilde/w/<endpoint>/} & \code{\$XDG\_CONFIG\_HOME/infra-fuse/webdav/} & Nextcloud, ownCloud, and Fastmail WebDAV mount \\
+\code{cloud-fuse} & \code{\textasciitilde/cloud/<profile>/<bucket>/} & \code{\$XDG\_CONFIG\_HOME/infra-fuse/cloud/} & AWS S3, Cloudflare R2, MinIO, and GCS mount \\
+\code{backup-fuse} & \code{\textasciitilde/backups/<repo>/snapshots/} & \code{\$XDG\_CONFIG\_HOME/infra-fuse/backup/} & Read-only \code{restic} and \code{borg} archive mount \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Running Workstation Example}
+
+Every example in this manual follows one workstation named
+\code{workstation-01}, operated by user \code{alex}.
+Alex mounts all six daemons under \code{\$HOME}:
+\begin{itemize}
+\item \code{\textasciitilde/g/} exposes personal Google Drive
+  (\code{alex@gmail.com}), corporate Drive (\code{alex@corp.example}),
+  and a second root folder aliased to \code{finance}.
+\item \code{\textasciitilde/m/} mounts SSH hosts \code{devbox} and
+  \code{prod1} across laptop suspend and VPN transitions.
+\item \code{\textasciitilde/d/} mounts a personal Dropbox account.
+\item \code{\textasciitilde/w/} mounts Nextcloud and Fastmail WebDAV
+  endpoints.
+\item \code{\textasciitilde/cloud/} mounts AWS S3 (\code{aws-prod}),
+  Cloudflare R2 (\code{r2-assets}), and GCS (\code{gcs-ml}).
+\item \code{\textasciitilde/backups/} mounts a \code{restic} laptop
+  repository and a \code{borg} NAS repository read-only.
+\end{itemize}
+
+\subsection{How to Read This Manual}
+
+Sections~\ref{sec:arch} through~\ref{sec:cache} cover shared subsystems
+present in every daemon: supervision, mount layout, XDG configuration,
+common CLI and logging flags, and multi-tier caching.
+Sections~\ref{sec:gdrive} through~\ref{sec:cloud-backup} document each
+daemon's backend details and configuration schema.
+Section~\ref{sec:ops} explains hermetic Bazel builds, release artifacts,
+\code{systemd} deployment, and troubleshooting.

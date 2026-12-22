@@ -1,0 +1,102 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{Shared Multi-Tier Caching}
+\label{sec:cache}
+
+Remote storage APIs have high latency per request, often 30 to 200\,ms
+per round trip.
+To make directory traversal and file reads responsive,
+\code{gdrive-fuse}, \code{dropbox-fuse}, \code{webdav-fuse}, and
+\code{cloud-fuse} share the three-tier cache in
+\code{internal/gdrive/cache}.
+Fig.~\ref{fig:cache-flow} shows how FUSE reads and writes flow through
+these three tiers.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=7.5mm and 5mm]
+  \node[ghost, minimum width=68mm] (req)
+    {\textbf{FUSE Request}: \code{Lookup}, \code{ReadDir}, \code{Read}, \code{Write}};
+
+  \node[sbox, below=8mm of req, minimum width=68mm] (meta)
+    {\textbf{Tier 1: Swappable Metadata Cache}\\
+     \code{sqlite} (O(1) map + WAL), \code{snapshot} (CRC32 + WAL),\\
+     or \code{sqlite-lru} (bounded RAM LRU + SQLite)};
+
+  \node[mem, anchor=north west, minimum width=31mm] (membuf)
+    at ([yshift=-8mm]meta.south west)
+    {\textbf{Tier 2: MemoryBuffers}\\
+     HTTP \code{Range} prefetch\\
+     Bounded write buffer};
+
+  \node[act, anchor=north east, minimum width=31mm] (disk)
+    at ([yshift=-8mm]meta.south east)
+    {\textbf{Tier 3: LRU Disk Cache}\\
+     Checksum-verified files\\
+     \code{max\_cache\_size\_mb}};
+
+  \node[warnb, below=25mm of meta, minimum width=68mm] (api)
+    {\textbf{Remote Backend API}\\
+     Google Drive, Dropbox, WebDAV, S3/R2, or GCS};
+
+  \draw[fl] (req.south) -- (meta.north);
+  \draw[fl] (meta.south -| membuf.north) -- (membuf.north);
+  \draw[fl] (meta.south -| disk.north) -- (disk.north);
+  \draw[fl] (membuf.south) -- (api.north -| membuf.south);
+  \draw[fl] (disk.south) -- (api.north -| disk.south);
+\end{tikzpicture}
+\caption{Three-tier caching architecture shared across cloud storage
+daemons in \code{internal/gdrive/cache}.}
+\label{fig:cache-flow}
+\end{figure}
+
+\subsection{Swappable Metadata Cache Backends}
+
+Operators select the metadata backend with
+\code{metadata\_cache\_backend} in configuration or
+\code{-cache\_backend} on the command line.
+The active backend appears in \code{.status/<target>}.
+Table~\ref{tab:cache-backends} compares the three implementations.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Comparison of Swappable Metadata Cache Backends in \code{internal/gdrive/cache}}
+\label{tab:cache-backends}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Backend} & \textbf{Storage Format} & \textbf{RAM Usage} & \textbf{Best Workload} \\
+\midrule
+\code{sqlite} (default) & O(1) in-memory maps + incremental SQLite WAL & All entries in RAM & Balanced default, legacy parity \\
+\code{snapshot} & O(1) in-memory maps + CRC32 \code{cache.snap} + \code{cache.wal} & All entries in RAM & Fast \code{-supervise} restarts without SQLite \\
+\code{sqlite-lru} & SQLite authoritative + bounded Go LRU map & Capped (\code{10000} default) & Very large Drives with 100k+ files \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Under the \code{sqlite} backend, \code{getattr} and \code{readdir} hits
+resolve in memory when \code{metadata\_memory\_cache = true}, while
+flushes persist only changed and deleted rows to SQLite in WAL mode.
+Under \code{snapshot}, startup loads an atomic CRC32-verified binary
+snapshot plus an append-only framed write-ahead log, skipping SQLite
+initialization entirely.
+Under \code{sqlite-lru}, memory stays bounded to
+\code{metadata\_cache\_lru\_entries} (default \code{10000}, configurable
+via \code{-cache\_lru\_entries}).
+
+\subsection{LRU Disk Content Cache and Streaming Buffers}
+
+Downloaded files live in the target's XDG cache directory.
+When a file already exists locally with a matching content hash, the
+daemon serves reads from disk without downloading it again.
+When total cached bytes exceed \code{max\_cache\_size\_mb},
+\code{ShrinkCache} evicts the least-recently-used synchronized files.
+
+For large files above \code{large\_file\_threshold\_mb} or streaming
+reads in \code{cloud-fuse} and \code{webdav-fuse},
+\code{MemoryBuffers} issues HTTP \code{Range} requests and prefetches
+ahead using \code{read\_ahead\_buffers} background workers.
+When a file is modified or overwritten, the engine calls
+\code{InvalidateFile} so subsequent reads never observe stale blocks.
+In \code{cloud-fuse}, \code{max\_writeback\_cache\_mb} bounds dirty
+local upload files and returns \code{ENOSPC} if uncommitted writes
+exceed the cap.
