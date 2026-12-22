@@ -1,0 +1,3 @@
+# `integration` is its own Bazel module, built by registry presubmit and
+# `cd integration && bazel test --registry=https://bcr.bazel.build //...`.
+integration

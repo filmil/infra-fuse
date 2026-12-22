@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+
+build --action_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
