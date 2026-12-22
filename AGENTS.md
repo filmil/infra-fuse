@@ -33,6 +33,10 @@ Read `README.md` first to understand the repository layout and build commands.
 - Keep the **Available programs** table in `README.md` updated whenever a daemon binary is added, renamed, or removed.
 - Wire every daemon binary to `pkg/logging` so all standard `glog` flags work uniformly, and add both version and glog-flag integration tests in `integration/BUILD.bazel`.
 - Write unit tests for every new package and feature.
+- Keep the IEEEtran manual in `docs/manual/` (`//docs/manual:infra-fuse-manual`)
+  in sync whenever you add or change a daemon, CLI flag, configuration schema,
+  cache backend, or `.status/` field, and verify it builds with
+  `bazel build //docs/manual:infra-fuse-manual`.
 
 ## Git and pull requests
 

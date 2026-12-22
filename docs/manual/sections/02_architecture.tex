@@ -1,0 +1,114 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{Fortified Supervision Architecture}
+\label{sec:arch}
+
+Every daemon in \code{infra-fuse} decouples mount lifetime from worker
+process lifetime.
+On Linux, the \code{-supervise} flag defaults to \code{true}.
+The binary starts in supervisor mode, validates credentials and mount
+points once, opens \code{/dev/fuse}, and executes the \code{FUSE\_INIT}
+handshake with the kernel \cite{fuse}.
+
+\subsection{Process Split and Descriptor Inheritance}
+
+After \code{FUSE\_INIT} succeeds, the supervisor creates an anonymous
+in-memory file with \code{memfd\_create} for the state journal.
+It then forks and executes a serving child of the same binary with
+\code{-supervise=false}, passing two inherited descriptors:
+\begin{itemize}
+\item \code{-fuse\_fd=3}: the mounted \code{/dev/fuse} device descriptor.
+\item \code{-journal\_fd=4}: the \code{memfd} descriptor managed by
+  \code{pkg/journal}.
+\end{itemize}
+The supervisor also passes \code{-fuse\_proto=Major.Minor} so the child
+adopts the negotiated FUSE protocol version without repeating
+\code{FUSE\_INIT}.
+It sets Linux \code{Pdeathsig=SIGKILL} on the child so no orphaned worker
+can outlive its supervisor.
+
+Fig.~\ref{fig:supervise-arch} illustrates the boundary between the Linux
+kernel, the supervisor process, and the replaceable serving worker.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=9mm and 6mm]
+  \node[ghost, minimum width=68mm] (kern)
+    {\textbf{Linux Kernel (VFS / FUSE)}\\
+     \code{/dev/fuse} and \code{/sys/fs/fuse/connections/<minor>}};
+
+  \node[sbox, below=10mm of kern, minimum width=68mm] (sup)
+    {\textbf{Supervisor Process (\code{-supervise=true})}\\
+     Runs \code{fuse.Mount()} and \code{FUSE\_INIT} once\\
+     Holds \code{/dev/fuse} (fd 3) and \code{memfd} journal (fd 4)\\
+     Polls liveness probes and \code{waiting} counter};
+
+  \node[act, below=11mm of sup, minimum width=68mm] (child)
+    {\textbf{Serving Worker (\code{-supervise=false})}\\
+     Calls \code{fuse.Adopt(3)} and replays \code{pkg/journal}\\
+     Aborts up to 65536 lost requests (\code{AbortLost})\\
+     Serves remote APIs, cache, and \code{.status/}};
+
+  \draw[fl] ([xshift=-18mm]kern.south) -- ([xshift=-18mm]sup.north)
+    node[midway,left,font=\scriptsize] {\code{/dev/fuse}};
+  \draw[fld] ([xshift=18mm]kern.south) -- ([xshift=18mm]sup.north)
+    node[midway,right,font=\scriptsize] {\code{waiting}};
+  \draw[fl] ([xshift=-14mm]sup.south) -- ([xshift=-14mm]child.north)
+    node[midway,left,font=\scriptsize] {fd 3, fd 4};
+  \draw[fld] ([xshift=14mm]child.north) -- ([xshift=14mm]sup.south)
+    node[midway,right,font=\scriptsize] {exit / stall};
+\end{tikzpicture}
+\caption{Two-process supervision model in \code{pkg/supervise}. The
+supervisor retains kernel mount ownership while workers restart cleanly.}
+\label{fig:supervise-arch}
+\end{figure}
+
+\subsection{Journaled State Recovery}
+
+While serving requests, the FUSE server notifies a \code{TableObserver}
+implementation whenever a kernel node or open file handle enters or
+leaves the server table.
+The observer writes append-only records to the \code{memfd} journal via
+\code{pkg/journal}:
+\begin{itemize}
+\item \code{PutNode} and \code{ForgetNode} record kernel \code{NodeID},
+  inode number, generation, reference count, and path.
+\item \code{PutHandle} and \code{ReleaseHandle} record open
+  \code{HandleID}, target \code{NodeID}, and open flags.
+\item \code{PutDirtyCache} and \code{DropDirtyCache} track unsaved local
+  write files for writable cloud daemons.
+\end{itemize}
+
+When the supervisor spawns a replacement worker, the child opens the
+inherited \code{memfd} file, replays the journal into
+\code{fusefs.State}, and calls \code{srv.Restore} before reading new
+requests from \code{/dev/fuse}.
+Writable daemons also launch \code{FinishRestoredWrites} so dirty local
+cache files flush to remote storage after a crash.
+
+\subsection{Liveness Probes and Hang Detection}
+
+A wedged network call does not crash the worker, so exit status alone is
+not enough.
+When \code{-hang\_timeout} is positive (default \code{1m}), the
+supervisor launches periodic out-of-process probes using
+\code{-fuse\_probe=<mountpoint>/<probe>}.
+Because the probe runs in a short-lived helper process, a hung
+\code{stat(2)} call cannot block the supervisor itself.
+
+If a probe fails to return within \code{-hang\_timeout} while the kernel
+reports waiting requests in
+\code{/sys/fs/fuse/connections/<minor>/waiting}, the supervisor kills
+the worker with \code{SIGKILL} and spawns a fresh child.
+The new child sends \code{EIO} for up to \code{65536} unacknowledged
+requests via \code{AbortLost}, freeing blocked callers without breaking
+the mount.
+
+\begin{pitfall}
+An adopted worker (\code{-fuse\_fd >= 0}) must never call \code{os.Stat}
+on its own mount point during startup.
+Because the supervisor already mounted \code{/dev/fuse}, stating the
+mount point sends \code{FUSE\_GETATTR} to the worker itself and
+deadlocks forever.
+Every daemon guards \code{validateMountpoint} behind
+\code{opts.fuseFD < 0}.
+\end{pitfall}

@@ -197,8 +197,54 @@ jobs:
             bazel-bin/release/dropbox-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
             infra-fuse-${{ matrix.os }}-${{ matrix.arch }}.intoto.jsonl
 
+  manual:
+    needs: tag
+    if: ${{ needs.tag.outputs.tag_name != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag_name }}
+          fetch-depth: 0
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@0.19.0
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}-manual
+          repository-cache: true
+
+      - name: Build IEEEtran manual PDF
+        run: bazel build -c opt --config=release //docs/manual:infra-fuse-manual
+
+      - name: Generate manual provenance attestation
+        id: attest_manual
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: bazel-bin/docs/manual/infra-fuse-manual.pdf
+
+      - name: Extract manual attestation bundle
+        run: |
+          jq --compact-output . "${{ steps.attest_manual.outputs.bundle-path }}" > infra-fuse-manual.pdf.intoto.jsonl
+
+      - name: Upload manual PDF and attestation
+        uses: ncipollo/release-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag: ${{ needs.tag.outputs.tag_name }}
+          allowUpdates: true
+          artifacts: |
+            bazel-bin/docs/manual/infra-fuse-manual.pdf
+            infra-fuse-manual.pdf.intoto.jsonl
+
   publish:
-    needs: [tag, release]
+    needs: [tag, release, manual]
     if: ${{ needs.tag.outputs.tag_name != '' }}
     uses: ./.github/workflows/publish.yml
     with:

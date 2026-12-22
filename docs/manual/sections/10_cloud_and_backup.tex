@@ -1,0 +1,99 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{\code{cloud-fuse} and \code{backup-fuse}}
+\label{sec:cloud-backup}
+
+Object storage buckets and deduplicated backup archives differ from
+POSIX folders in key ways, yet both benefit from read-through caching
+and live \code{.status/} observability.
+
+\subsection{\code{cloud-fuse}: S3, Cloudflare R2, MinIO, and GCS}
+
+\code{cloud-fuse} mounts multiple cloud object-storage profiles at
+\code{\textasciitilde/cloud/<profile>/<bucket>/}.
+Configuration lives in
+\code{\$XDG\_CONFIG\_HOME/}\allowbreak\code{infra-fuse/cloud/*.toml}.
+Two pure-Go provider drivers handle object operations without heavy cloud SDK dependencies.
+\begin{itemize}
+\item \textbf{S3-compatible} (\code{provider = "s3"} or \code{"r2"}):
+  signs requests with AWS Signature Version 4 over XML REST.
+  It supports custom \code{endpoint} URLs, \code{force\_path\_style} for
+  MinIO, HTTP \code{Range} reads, and multipart uploads for large
+  writes.
+\item \textbf{Google Cloud Storage} (\code{provider = "gcs"}):
+  speaks GCS JSON API v1 using \code{token\_helper}, service account
+  JSON, or Application Default Credentials.
+\end{itemize}
+
+Virtual directories synthesize from common key prefixes ending in
+\code{/}.
+Setting \code{read\_only = true} enforces \code{EROFS} across all
+mutating operations.
+For writable profiles, \code{max\_writeback\_cache\_mb} caps local dirty
+upload staging so runaway writes cannot fill the root disk.
+
+\begin{lstlisting}[style=tomlcode,caption={S3, Cloudflare R2, and GCS profiles in \code{cloud-fuse}.}]
+# ~/.config/infra-fuse/cloud/config.toml
+max_writeback_cache_mb = 512
+
+[profiles.aws-prod]
+provider = "s3"
+region = "us-east-1"
+buckets = ["release-artifacts"]
+read_only = true
+
+[profiles.r2-assets]
+provider = "r2"
+endpoint = "https://acct.r2.cloudflarestorage.com"
+buckets = ["public-assets"]
+
+[profiles.gcs-ml]
+provider = "gcs"
+project_id = "alex-ml-prod"
+token_helper = "gcloud auth print-access-token"
+\end{lstlisting}
+
+\subsection{\code{backup-fuse}: Read-Only \code{restic} and \code{borg} Mounts}
+
+\code{backup-fuse} mounts multiple \code{restic} \cite{restic} and
+\code{borg} \cite{borg} repositories strictly read-only at
+\code{\textasciitilde/backups/<repo>/snapshots/<snapshot>/}.
+Every mutation returns \code{EROFS}, protecting backup archives from
+accidental edits.
+When \code{expose\_latest = true} (the default), \code{<repo>/latest}
+exposes a symlink pointing to \code{snapshots/<newest>}.
+
+Configuration lives in
+\code{\$XDG\_CONFIG\_HOME/}\allowbreak\code{infra-fuse/backup/*.toml}.
+Plaintext \code{password} or \code{passphrase} keys are forbidden;
+operators supply \code{password\_file} or \code{password\_command},
+which the daemon forwards exclusively via environment variables
+(\code{RESTIC\_PASSWORD\_FILE}, \code{RESTIC\_PASSWORD\_COMMAND},
+\code{BORG\_PASSCOMMAND}, or \code{BORG\_PASSPHRASE}).
+
+Extracted snapshot files populate a bounded local LRU disk cache
+(\code{max\_cache\_size\_mb}, default 512\,MiB).
+Setting \code{check\_interval\_sec} or \code{-check\_on\_start} runs
+periodic \code{restic check} or \code{borg check --repository-only}
+verifications in the background.
+\code{.status/repos} and \code{.status/<repo>} report
+\code{snapshot\_count}, \code{latest\_snapshot},
+\code{last\_snapshot\_time}, \code{backup\_age},
+\code{backup\_age\_seconds}, \code{last\_check\_status}, and
+\code{disk\_cache\_bytes}.
+
+\begin{lstlisting}[style=tomlcode,caption={Read-only \code{backup-fuse} setup for restic and borg.}]
+# ~/.config/infra-fuse/backup/config.toml
+max_cache_size_mb = 512
+refresh_interval_sec = 300
+check_interval_sec = 86400
+
+[repos.laptop]
+format = "restic"
+repository = "/srv/backups/restic/laptop"
+password_file = "~/.config/infra-fuse/backup/laptop.pass"
+
+[repos.nas]
+format = "borg"
+repository = "ssh://backup@nas/pool/borg"
+password_command = "pass show backup/nas"
+\end{lstlisting}

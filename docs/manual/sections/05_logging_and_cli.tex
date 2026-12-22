@@ -1,0 +1,75 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{Common CLI Flags and Logging}
+\label{sec:cli-logging}
+
+All six daemons bind a consistent set of logging, supervision, mount,
+and version flags so operators do not memorize six separate command-line
+interfaces.
+
+\subsection{Standard \code{glog} Integration (\code{pkg/logging})}
+
+Every binary calls \code{logging.RegisterFlags} and
+\code{logging.Configure} from \code{pkg/logging}.
+Because each daemon parses arguments with its own \code{flag.FlagSet},
+\code{pkg/logging} forwards all nine standard \code{glog} flags into the
+global \code{flag.CommandLine} and marks it parsed before any log call
+fires.
+That eliminates \code{logging before flag.Parse} errors and guarantees
+every daemon honors both single-dash and double-dash syntax.
+
+Table~\ref{tab:logging-flags} documents the logging flags accepted by
+every binary.
+By default, daemons write \code{ERROR} and higher logs to standard error
+(\code{-logtostderr=true}, \code{-stderrthreshold=ERROR}).
+Passing \code{-verbose} raises verbosity to \code{V(1)} and lowers
+\code{-stderrthreshold} to \code{INFO}.
+Passing \code{-debug} implies \code{-verbose} and raises verbosity to at
+least \code{V(2)}.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{Common Logging and Diagnostic Flags (\code{pkg/logging})}
+\label{tab:logging-flags}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{47mm}@{}}
+\toprule
+\textbf{Flag} & \textbf{Effect} \\
+\midrule
+\code{-logtostderr} & Write logs to stderr (default \code{true}) \\
+\code{-alsologtostderr} & Copy logs to stderr alongside files \\
+\code{-stderrthreshold} & Min stderr level (\code{INFO} to \code{FATAL}) \\
+\code{-v=N} & Set \code{glog} verbosity level (\code{N >= 0}) \\
+\code{-vmodule=SPEC} & Per-file verbosity overrides \\
+\code{-log\_dir=DIR} & Write log files into \code{DIR} \\
+\code{-log\_to=DEST} & Send logs to \code{stderr}, \code{stdout}, or path \\
+\code{-log\_link=DIR} & Symlink latest logs into \code{DIR} \\
+\code{-logbuflevel=N} & Buffer logs up to severity \code{N} \\
+\code{-log\_backtrace\_at} & Emit stack trace at \code{file:line} \\
+\code{-verbose}, \code{-debug} & Shortcuts for \code{INFO} plus \code{V(1)}/\code{V(2)} \\
+\code{-d} & Enable raw FUSE protocol tracing \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Supervision, Mount, and Exit Codes}
+
+Every daemon also accepts:
+\begin{itemize}
+\item \code{-version}: print release tag, git SHA, build time, and Go
+  version, then exit with status \code{0}.
+\item \code{-supervise}: enable or disable the Linux supervisor
+  (default \code{true} on Linux).
+\item \code{-hang\_timeout}: maximum stall duration before recycling a
+  wedged worker (default \code{1m}; \code{0} disables probes).
+\item \code{-o}: comma-separated FUSE mount options such as
+  \code{allow\_other}, \code{nonempty}, \code{ro}, and
+  \code{default\_permissions}.
+\end{itemize}
+
+All binaries use the same process exit status contract:
+\begin{itemize}
+\item \code{0}: clean exit after \code{-version}, \code{-h}, unmount, or
+  \code{SIGINT}/\code{SIGTERM}.
+\item \code{1}: runtime, configuration, authentication, or mount error.
+\item \code{2}: invalid command-line flag or missing mount point.
+\end{itemize}

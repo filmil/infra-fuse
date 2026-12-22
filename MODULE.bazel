@@ -16,6 +16,30 @@ bazel_dep(name = "rules_android", version = "0.7.3")
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.4", dev_dependency = True)
 bazel_dep(name = "rules_pkg", version = "1.3.0", dev_dependency = True)
 bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0", dev_dependency = True)
+bazel_dep(name = "rules_latex_host", version = "0.3.1", dev_dependency = True)
+
+hermetic_latex = use_extension(
+    "@rules_latex_host//latex:extensions.bzl",
+    "hermetic_latex",
+    dev_dependency = True,
+)
+hermetic_latex.toolchain(
+    texlive_packages = [
+        "cite",
+        "enumitem",
+        "ieeetran",
+        "listings",
+        "microtype",
+        "multirow",
+        "pgf",
+    ],
+)
+use_repo(hermetic_latex, "hermetic_latex")
+
+register_toolchains(
+    "@hermetic_latex//:all",
+    dev_dependency = True,
+)
 
 toolchains = use_extension(
     "@hermetic_cc_toolchain//toolchain:ext.bzl",

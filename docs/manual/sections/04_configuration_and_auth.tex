@@ -1,0 +1,84 @@
+% SPDX-License-Identifier: Apache-2.0
+\section{XDG Configuration and External Authentication}
+\label{sec:config-auth}
+
+Every daemon follows the XDG Base Directory specification \cite{xdg} so
+configuration, persistent state, and disposable cache data stay separate.
+
+\subsection{Directory Discovery and Multi-File Merging}
+
+Table~\ref{tab:xdg-paths} shows the default XDG directories used when
+environment variables are unset.
+Each daemon under \code{infra-fuse/<name>/} discovers every
+\code{*.toml} file in its configuration directory.
+When \code{config.toml} is present, the loader reads it first to
+establish global defaults, then merges remaining \code{*.toml} files in
+alphabetical order.
+Duplicate target names across files are rejected with an explicit error
+naming both source files.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{Default XDG Base Directory Layout}
+\label{tab:xdg-paths}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Category} & \textbf{Default Path} \\
+\midrule
+Config (\code{gdrive-fuse}) & \code{\textasciitilde/.config/gdfuse/} \\
+Data (\code{gdrive-fuse}) & \code{\textasciitilde/.local/share/gdfuse/} \\
+Cache (\code{gdrive-fuse}) & \code{\textasciitilde/.cache/gdfuse/} \\
+Config (other daemons) & \code{\textasciitilde/.config/infra-fuse/<name>/} \\
+Data (other daemons) & \code{\textasciitilde/.local/share/infra-fuse/<name>/} \\
+Cache (other daemons) & \code{\textasciitilde/.cache/infra-fuse/<name>/} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Operators can also pass \code{-config} multiple times, pass
+comma-separated paths, or pass a directory path.
+This makes splitting work and personal targets across separate files
+straightforward, and fits declarative dotfiles management.
+
+\subsection{External Token Helpers (\code{pkg/tokenhelper})}
+
+Storing long-lived OAuth tokens or static credentials in plain TOML
+files creates unnecessary secret sprawl.
+The shared \code{pkg/tokenhelper} package implements
+\code{oauth2.TokenSource} by invoking a configured shell command and
+parsing its standard output.
+Daemons pass the target account name in the \code{INFRA\_FUSE\_ACCOUNT}
+environment variable and execute the command with quote-aware argument
+splitting rather than an intermediate shell.
+
+The helper accepts two stdout formats:
+\begin{enumerate}
+\item \textbf{Plain text}: a single access token string, cached for the
+  configured \code{token\_helper\_ttl\_sec} (default 300 seconds).
+\item \textbf{JSON object}: an object containing \code{access\_token}
+  (or \code{token}) and optional \code{expires\_in}, \code{expiry}, or
+  \code{expires\_at} timestamps.
+\end{enumerate}
+
+When a remote API returns HTTP 401, the client calls
+\code{Invalidate()} on the token source so the next retry fetches a
+fresh credential immediately.
+
+\begin{lstlisting}[style=tomlcode,caption={Configuring external credential helpers without plaintext secrets.}]
+# ~/.config/infra-fuse/cloud/gcs.toml
+[profiles.gcs-ml]
+provider = "gcs"
+project_id = "alex-ml-prod"
+token_helper = "gcloud auth print-access-token"
+\end{lstlisting}
+
+\begin{recipe}[Secret Hygiene Across Daemons]
+Prefer \code{token\_helper} for OAuth2 APIs (\code{gdrive-fuse},
+\code{dropbox-fuse}, \code{webdav-fuse}, and GCS in \code{cloud-fuse}).
+For Basic auth or backup encryption keys, use \code{password\_file}
+(mode \code{0600}) or \code{password\_command} invoking \code{pass},
+\code{op}, or \code{secret-tool}.
+Never store plaintext passphrases in \code{backup-fuse} configs; the
+parser rejects \code{password} and \code{passphrase} keys outright.
+\end{recipe}

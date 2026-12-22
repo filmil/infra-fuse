@@ -269,6 +269,7 @@
     "https://bcr.bazel.build/modules/zlib/1.3.1.bcr.5/MODULE.bazel": "eec517b5bbe5492629466e11dae908d043364302283de25581e3eb944326c4ca",
     "https://bcr.bazel.build/modules/zlib/1.3.1.bcr.5/source.json": "22bc55c47af97246cfc093d0acf683a7869377de362b5d1c552c2c2e16b7a806",
     "https://bcr.bazel.build/modules/zlib/1.3.1/MODULE.bazel": "751c9940dcfe869f5f7274e1295422a34623555916eb98c174c1e945594bf198",
+    "https://raw.githubusercontent.com/filmil/bazel-registry/main/bazel_registry.json": "not found",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/abseil-cpp/20210324.2/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/abseil-cpp/20211102.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/abseil-cpp/20230125.1/MODULE.bazel": "not found",
@@ -453,6 +454,8 @@
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_kotlin/1.9.5/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_kotlin/1.9.6/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_kotlin/2.3.20/MODULE.bazel": "not found",
+    "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_latex_host/0.3.1/MODULE.bazel": "4c57ee5bb52cba36bc92e8cec88af8eb43a5197409e68608a69e574d184dc34c",
+    "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_latex_host/0.3.1/source.json": "699f6709f6aab8b0f1341fb05efc5bc3c39581b5b88b67ec4b0648b295c09ae4",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_license/0.0.3/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_license/0.0.7/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/filmil/bazel-registry/main/modules/rules_license/1.0.0/MODULE.bazel": "not found",
@@ -593,6 +596,70 @@
           "androidsdk": {
             "repoRuleId": "@@rules_android+//rules/android_sdk_repository:rule.bzl%_android_sdk_repository",
             "attributes": {}
+          }
+        }
+      }
+    },
+    "@@rules_latex_host+//latex:extensions.bzl%hermetic_latex": {
+      "general": {
+        "bzlTransitiveDigest": "kEKkF7HzrdCB8wfkjbA3yKO/MJnrOjTJuSJE9pqjWyA=",
+        "usagesDigest": "5/YJFMoKpsp021QhUxERGm7jT0B2yl66FmvuRHjgMs0=",
+        "recordedInputs": [
+          "REPO_MAPPING:rules_latex_host+,platforms platforms"
+        ],
+        "generatedRepoSpecs": {
+          "hermetic_latex_texlive": {
+            "repoRuleId": "@@rules_latex_host+//latex/hermetic:repositories.bzl%texlive_repository",
+            "attributes": {
+              "url": "https://github.com/rstudio/tinytex-releases/releases/download/v2026.08/TinyTeX-1-linux-x86_64-v2026.08.tar.xz",
+              "sha256": "6bcde65cbbc147d6e492fa105a7210a06792d609358ef74a14a95228e3e36656",
+              "strip_prefix": ".TinyTeX",
+              "engine": "bin/x86_64-linux/pdflatex",
+              "packages": [
+                "cite",
+                "enumitem",
+                "ieeetran",
+                "listings",
+                "microtype",
+                "multirow",
+                "pgf"
+              ],
+              "archives": {},
+              "packages_repository": "https://texlive.info/tlnet-archive/2026/08/01/tlnet/"
+            }
+          },
+          "hermetic_latex_qpdf": {
+            "repoRuleId": "@@rules_latex_host+//latex/hermetic:repositories.bzl%qpdf_repository",
+            "attributes": {
+              "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.0/qpdf-12.4.0-bin-linux-x86_64.zip",
+              "sha256": "a3bca240f3bb61efdc3a90be89d1da4ed5e125326c3458c4e62df53ff4f153e3",
+              "strip_prefix": "",
+              "binary": "bin/qpdf",
+              "lib_dir": "lib"
+            }
+          },
+          "hermetic_latex_ghostscript": {
+            "repoRuleId": "@@rules_latex_host+//latex/hermetic:repositories.bzl%ghostscript_repository",
+            "attributes": {
+              "url": "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs1000/ghostscript-10.0.0-linux-x86_64.tgz",
+              "sha256": "176ad1cbad402ae5930521f954ad70dffaaf8d625cf508feeea4f9bf2e61f3d4",
+              "strip_prefix": "ghostscript-10.0.0-linux-x86_64",
+              "binary": "gs-1000-linux-x86_64"
+            }
+          },
+          "hermetic_latex": {
+            "repoRuleId": "@@rules_latex_host+//latex/hermetic:repositories.bzl%hermetic_latex_hub_repository",
+            "attributes": {
+              "texlive_repo": "hermetic_latex_texlive",
+              "qpdf_repo": "hermetic_latex_qpdf",
+              "gs_repo": "hermetic_latex_ghostscript",
+              "toolchain_bzl": "'@@rules_latex_host+//latex:toolchain.bzl'",
+              "toolchain_type": "'@@rules_latex_host+//latex:toolchain_type'",
+              "exec_compatible_with": [
+                "'@@platforms//os:linux'",
+                "'@@platforms//cpu:x86_64'"
+              ]
+            }
           }
         }
       }
