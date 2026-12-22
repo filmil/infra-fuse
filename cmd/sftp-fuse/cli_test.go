@@ -4,11 +4,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	sftpconfig "github.com/filmil/infra-fuse/internal/sftp/config"
+	"github.com/filmil/infra-fuse/internal/sftp/sftptest"
 )
 
 func TestParseCLIOptionsAndMultiHosts(t *testing.T) {
@@ -23,6 +27,9 @@ func TestParseCLIOptionsAndMultiHosts(t *testing.T) {
 		"-keepalive", "20s",
 		"-strict_host_key", "accept-new",
 		"-hang_timeout", "45s",
+		"-debug",
+		"-v", "2",
+		"-stderrthreshold", "INFO",
 		"/home/filmil/m",
 	}, &stderr)
 	if err != nil {
@@ -44,6 +51,9 @@ func TestParseCLIOptionsAndMultiHosts(t *testing.T) {
 	}
 	if opts.hangTimeout != 45*time.Second {
 		t.Errorf("hangTimeout = %v", opts.hangTimeout)
+	}
+	if !opts.log.Debug || opts.log.Verbosity != 2 || opts.log.StderrThreshold != "INFO" {
+		t.Errorf("log opts = %+v", opts.log)
 	}
 	if opts.mountpoint != "/home/filmil/m" {
 		t.Errorf("mountpoint = %q", opts.mountpoint)
@@ -101,5 +111,48 @@ func TestVersionFlagExitsZero(t *testing.T) {
 func TestMissingMountpointExitsTwo(t *testing.T) {
 	if code := run([]string{}); code != 2 {
 		t.Fatalf("run() = %d, want 2", code)
+	}
+}
+
+func TestPreflightHostsRefusesStartWithoutSSHKey(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
+	rootDir := t.TempDir()
+	keyDir := t.TempDir()
+	srv, err := sftptest.Start(rootDir, keyDir, "alice")
+	if err != nil {
+		t.Fatalf("sftptest.Start: %v", err)
+	}
+	defer srv.Close()
+
+	valid := &sftpconfig.HostConfig{
+		Name:                  "good",
+		HostName:              srv.Host,
+		Port:                  srv.Port,
+		User:                  srv.User,
+		RemotePath:            srv.RootDir,
+		IdentityFiles:         []string{srv.KeyPath},
+		StrictHostKeyChecking: sftpconfig.StrictHostKeyNo,
+		ConnectTimeout:        sftpconfig.Duration{Duration: 3 * time.Second},
+	}
+	if err := preflightHosts(context.Background(), []*sftpconfig.HostConfig{valid}); err != nil {
+		t.Fatalf("preflightHosts(valid): %v", err)
+	}
+
+	missingKey := *valid
+	missingKey.Name = "nokey"
+	missingKey.IdentityFiles = []string{filepath.Join(keyDir, "does-not-exist")}
+	if err := preflightHosts(context.Background(), []*sftpconfig.HostConfig{&missingKey}); err == nil {
+		t.Fatalf("expected preflightHosts to fail when no SSH key is present")
+	}
+
+	// End-to-end run() refuses to start (exit 1) when login fails.
+	cfgFile := filepath.Join(t.TempDir(), "sftp.toml")
+	cfgBody := "[hosts.nokey]\nhostname = \"" + srv.Host + "\"\nport = 1\nuser = \"alice\"\nidentity_files = [\"/nonexistent/id_ed25519\"]\nstrict_host_key_checking = \"no\"\nconnect_timeout = \"1s\"\n"
+	if err := os.WriteFile(cfgFile, []byte(cfgBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mp := t.TempDir()
+	if code := run([]string{"-supervise=false", "-config", cfgFile, mp}); code != 1 {
+		t.Fatalf("run() without valid SSH login = %d, want 1", code)
 	}
 }

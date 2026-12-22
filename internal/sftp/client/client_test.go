@@ -102,3 +102,47 @@ func TestSessionManagerEndToEndAndReconnectAfterDrop(t *testing.T) {
 		t.Fatalf("expected ReconnectCount >= 1 after drop, got %d", stAfter.ReconnectCount)
 	}
 }
+
+func TestVerifyLoginSucceedsAndFailsWithoutKeys(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
+	rootDir := t.TempDir()
+	keyDir := t.TempDir()
+
+	srv, err := sftptest.Start(rootDir, keyDir, "alice")
+	if err != nil {
+		t.Fatalf("sftptest.Start: %v", err)
+	}
+	defer srv.Close()
+
+	// Valid key succeeds.
+	validCfg := &config.HostConfig{
+		Name:                  "ok",
+		HostName:              srv.Host,
+		Port:                  srv.Port,
+		User:                  srv.User,
+		RemotePath:            srv.RootDir,
+		IdentityFiles:         []string{srv.KeyPath},
+		KnownHostsPath:        filepath.Join(keyDir, "known_hosts"),
+		StrictHostKeyChecking: config.StrictHostKeyNo,
+		ConnectTimeout:        config.Duration{Duration: 3 * time.Second},
+	}
+	if err := NewSessionManager(validCfg).VerifyLogin(context.Background()); err != nil {
+		t.Fatalf("VerifyLogin(valid): %v", err)
+	}
+
+	// Missing identity key fails fast.
+	noKeyCfg := *validCfg
+	noKeyCfg.Name = "nokey"
+	noKeyCfg.IdentityFiles = []string{filepath.Join(keyDir, "nonexistent_key")}
+	if err := NewSessionManager(&noKeyCfg).VerifyLogin(context.Background()); err == nil {
+		t.Fatalf("expected VerifyLogin to fail when no SSH key is available")
+	}
+
+	// Non-existent remote_path fails fast.
+	badPathCfg := *validCfg
+	badPathCfg.Name = "badpath"
+	badPathCfg.RemotePath = filepath.Join(srv.RootDir, "does-not-exist")
+	if err := NewSessionManager(&badPathCfg).VerifyLogin(context.Background()); err == nil {
+		t.Fatalf("expected VerifyLogin to fail for non-existent remote_path")
+	}
+}

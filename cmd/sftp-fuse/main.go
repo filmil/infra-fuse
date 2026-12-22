@@ -17,12 +17,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 
 	sftpclient "github.com/filmil/infra-fuse/internal/sftp/client"
 	sftpconfig "github.com/filmil/infra-fuse/internal/sftp/config"
 	sftpfs "github.com/filmil/infra-fuse/internal/sftp/fs"
 	"github.com/filmil/infra-fuse/pkg/journal"
+	"github.com/filmil/infra-fuse/pkg/logging"
 	"github.com/filmil/infra-fuse/pkg/supervise"
 	"github.com/filmil/infra-fuse/pkg/version"
 	"github.com/filmil/infra-fuse/third_party/fuse"
@@ -51,6 +53,10 @@ func run(args []string) int {
 	if supervise.HandleProbe(opts.fuseProbe) {
 		return 0
 	}
+	if err := logging.Configure(opts.log); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", sftpfs.DaemonName, err)
+		return 2
+	}
 	if opts.mountpoint == "" {
 		glog.Errorf("%s: missing mountpoint argument (use -h for usage)", sftpfs.DaemonName)
 		return 2
@@ -74,6 +80,17 @@ func run(args []string) int {
 
 	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopSignals()
+
+	// Verify SSH and SFTP login for every configured host before mounting so
+	// missing SSH keys or broken credentials fail fast instead of hanging reads.
+	// Adopted workers (fuse_fd >= 0) skip preflight to preserve live mounts
+	// across transient network drops.
+	if opts.fuseFD < 0 && !opts.skipLoginCheck {
+		if err := preflightHosts(ctx, hosts); err != nil {
+			glog.Errorf("%s: startup login check failed: %v", sftpfs.DaemonName, err)
+			return 1
+		}
+	}
 
 	// Supervisor mode owns /dev/fuse + memfd journal and recycles the worker
 	// on crashes or hang-timeout stalls without breaking the mountpoint.
@@ -259,4 +276,33 @@ func loadHostConfigs(opts *cliOptions, forceRO bool) ([]*sftpconfig.HostConfig, 
 		}
 	}
 	return hosts, 0
+}
+
+func preflightHosts(ctx context.Context, hosts []*sftpconfig.HostConfig) error {
+	errs := make([]error, len(hosts))
+	var wg sync.WaitGroup
+	for i, h := range hosts {
+		wg.Add(1)
+		go func(idx int, cfg *sftpconfig.HostConfig) {
+			defer wg.Done()
+			sm := sftpclient.NewSessionManager(cfg)
+			defer sm.Close()
+			if err := sm.VerifyLogin(ctx); err != nil {
+				errs[idx] = err
+			}
+		}(i, h)
+	}
+	wg.Wait()
+
+	var failed []error
+	for _, err := range errs {
+		if err != nil {
+			glog.Errorf("%s: login failed: %v", sftpfs.DaemonName, err)
+			failed = append(failed, err)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%d of %d host(s) failed SSH login: %w", len(failed), len(hosts), errors.Join(failed...))
+	}
+	return nil
 }

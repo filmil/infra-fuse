@@ -41,6 +41,18 @@ Linux Kernel (VFS / FUSE)
 When the serving child crashes or stops answering probes for `-hang_timeout` (default 1 minute) while kernel requests wait, the supervisor replaces the child without unmounting.
 Open files, kernel node IDs, and unsaved local cache writes survive the restart through the in-memory `memfd` journal (`pkg/journal`).
 
+### Common logging options
+
+Every daemon accepts the same debugging and logging flags from `pkg/logging`:
+
+- `-logtostderr`: write logs directly to standard error (enabled by default).
+- `-alsologtostderr`: write logs to standard error in addition to log files.
+- `-stderrthreshold`: set the minimum severity sent to standard error (`INFO`, `WARNING`, `ERROR`, or `FATAL`).
+- `-v`: set the `glog` verbosity level (for example `-v=2` for detailed connection and request logs).
+- `-verbose` and `-debug`: enable operational info logs (`V(1)`) or debug logs (`V(2)`), copying `INFO` logs to standard error.
+- `-log_dir` and `-log_to`: write log files to a specific directory or file destination.
+- `-d`: enable raw FUSE protocol request logging.
+
 ## `gdrive-fuse`
 
 `gdrive-fuse` mounts one or more Google Drive accounts under a single root mount point (for example `~/g`) over Google Drive API v3 and stays compatible with existing `google-drive-ocamlfuse` profiles.
@@ -129,6 +141,7 @@ Mounting `sftp-fuse` at `~/m` exposes:
 When `config.toml` is present, `sftp-fuse` loads it first for shared defaults and merges additional `*.toml` files in alphabetical order.
 You can also pass `-config` multiple times, use comma-separated paths, or pass a directory path to merge separate host configuration files.
 Authentication tries `SSH_AUTH_SOCK` first, then configured `identity_files` and standard `~/.ssh/id_*` keys.
+Before mounting, `sftp-fuse` verifies SSH login and `remote_path` access for every configured host and refuses to start if login fails (pass `-skip_login_check` to bypass this check).
 
 Mount hosts directly from `~/.ssh/config`:
 

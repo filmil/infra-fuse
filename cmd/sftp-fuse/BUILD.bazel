@@ -15,6 +15,7 @@ go_library(
         "//internal/sftp/config",
         "//internal/sftp/fs",
         "//pkg/journal",
+        "//pkg/logging",
         "//pkg/supervise",
         "//pkg/version",
         "//third_party/fuse",
@@ -33,4 +34,8 @@ go_test(
     size = "small",
     srcs = ["cli_test.go"],
     embed = [":sftp-fuse_lib"],
+    deps = [
+        "//internal/sftp/config",
+        "//internal/sftp/sftptest",
+    ],
 )
