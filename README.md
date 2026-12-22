@@ -5,7 +5,10 @@
 # infra-fuse
 
 `infra-fuse` is a repository of useful infrastructure FUSE daemons written in Go and built hermetically with Bazel.
-The first daemon in this repository is `gdrive-fuse`, a Go port of `google-drive-ocamlfuse`.
+It currently ships two fortified multi-target daemons:
+
+- `gdrive-fuse`: a multi-account Go port of `google-drive-ocamlfuse`.
+- `sftp-fuse`: a multi-host resilient SFTP FUSE daemon that survives Wi-Fi and VPN drops.
 
 ## Architecture
 
@@ -97,6 +100,55 @@ Authorize a new profile without mounting:
 gdrive-fuse -label "user@gmail.com" -id "<client-id>" -secret "<client-secret>"
 ```
 
+## `sftp-fuse`
+
+`sftp-fuse` mounts one or more SSH hosts under a single root mount point (for example `~/m/<host>/`).
+Unlike `sshfs`, it runs under `pkg/supervise` and `pkg/journal` with SSH keepalive probes and automatic reconnection.
+When Wi-Fi or VPN links drop, stalled connections tear down and reconnect without breaking the mount point.
+
+### Multi-host mount layout
+
+Mounting `sftp-fuse` at `~/m` exposes:
+
+- `~/m/<host>/`: remote filesystem for each configured SSH host rooted at its `remote_path`.
+- `~/m/.status/`: read-only live status files generated without blocking on unreachable hosts:
+  - `.status/daemon`: daemon version, PID, uptime, mode, mount point, and `fuse_control_path`.
+  - `.status/hosts`: tab-separated summary of address, state, latency, reconnects, cache entries, and last error per host.
+  - `.status/<host>`: detailed connection, latency, keepalive failure, and cache metrics for one host.
+- `~/m/README.md`: read-only guide explaining the mount layout and configured hosts.
+- `~/m/AGENTS.md`: read-only instructions for AI coding agents working across mounted remote hosts.
+
+### Configuration and usage
+
+`sftp-fuse` reads `$XDG_CONFIG_HOME/infra-fuse/sftp/config.toml` (default `~/.config/infra-fuse/sftp/config.toml`) and resolves host aliases from `~/.ssh/config` (including `Include` directives).
+Authentication tries `SSH_AUTH_SOCK` first, then configured `identity_files` and standard `~/.ssh/id_*` keys.
+
+Mount hosts directly from `~/.ssh/config`:
+
+```sh
+sftp-fuse -host devbox -host prod1 ~/m
+```
+
+Or define hosts and defaults in `~/.config/infra-fuse/sftp/config.toml`:
+
+```toml
+attr_cache_ttl = "5s"
+dir_cache_ttl = "5s"
+keepalive_interval = "15s"
+strict_host_key_checking = "yes"
+
+[ssh]
+allowlist = ["prod1"]
+
+[hosts.devbox]
+remote_path = "/data"
+read_only = false
+```
+
+```sh
+sftp-fuse ~/m
+```
+
 ## Building and testing
 
 Every build tool comes from `MODULE.bazel`.
@@ -110,10 +162,10 @@ bazel --ignore_all_rc_files mod graph --registry=https://bcr.bazel.build
 cd integration && bazel test --registry=https://bcr.bazel.build //...
 ```
 
-Build the `gdrive-fuse` binary directly:
+Build the daemon binaries directly:
 
 ```sh
-bazel build -c opt //cmd/gdrive-fuse
+bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse
 ```
 
 ## Registry notice
