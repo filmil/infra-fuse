@@ -1,0 +1,35 @@
+# Publishes a tagged release to filmil/bazel-registry.
+name: Publish to Bazel Registry
+
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        required: true
+        type: string
+    secrets:
+      BCR_PUBLISH_TOKEN:
+        required: false
+        description: "Token with push access to filmil/bazel-registry."
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to publish (e.g. v0.1.0)"
+        required: true
+        type: string
+
+jobs:
+  publish:
+    uses: "bazel-contrib/publish-to-bcr/.github/workflows/publish.yaml@v1.5.0"
+    with:
+      tag_name: ${{ inputs.tag_name }}
+      registry: filmil/bazel-registry
+      registry_fork: filmil/bazel-registry
+      attest: false
+      draft: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    secrets:
+      publish_token: ${{ secrets.BCR_PUBLISH_TOKEN }}
