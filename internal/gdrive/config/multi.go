@@ -112,7 +112,7 @@ func LoadMultiAccount(path string) (*MultiAccountConfig, error) {
 	}
 	sort.Strings(keys)
 
-	seenLabels := make(map[string]bool)
+	seenSubdirs := make(map[string]string)
 	entries := make([]MultiAccountEntry, 0, len(keys))
 	for _, key := range keys {
 		rawEntry := acctMap[key]
@@ -132,10 +132,6 @@ func LoadMultiAccount(path string) (*MultiAccountConfig, error) {
 		if err := validateAccountLabel(label); err != nil {
 			return nil, fmt.Errorf("multi-account config %s: %w", path, err)
 		}
-		if seenLabels[label] {
-			return nil, fmt.Errorf("multi-account config %s: duplicate account label %q", path, label)
-		}
-		seenLabels[label] = true
 
 		// Start from shared defaults, or from an explicit per-account config_path.
 		mergedTable := make(map[string]string, len(baseTable))
@@ -188,6 +184,11 @@ func LoadMultiAccount(path string) (*MultiAccountConfig, error) {
 		if err := acctCfg.Validate(); err != nil {
 			return nil, fmt.Errorf("multi-account config %s: accounts.%q: %w", path, key, err)
 		}
+		subdir := acctCfg.EffectiveMountSubdir(label)
+		if prevKey, dup := seenSubdirs[subdir]; dup {
+			return nil, fmt.Errorf("multi-account config %s: duplicate mount_subdir %q for accounts.%q and accounts.%q", path, subdir, prevKey, key)
+		}
+		seenSubdirs[subdir] = key
 		entries = append(entries, MultiAccountEntry{
 			Label:      label,
 			Config:     acctCfg,

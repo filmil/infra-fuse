@@ -107,8 +107,11 @@ type Config struct {
 
 // HostConfig defines connection and mount parameters for one remote SSH host.
 type HostConfig struct {
-	// Name is the directory name exposed directly under the mount root.
+	// Name is the host key from config or ~/.ssh/config.
 	Name string `toml:"-"`
+	// MountSubdir overrides the subdirectory name exposed under the mount root
+	// for this host (defaults to Name).
+	MountSubdir string `toml:"mount_subdir"`
 	// HostName is the DNS hostname or IP address to dial.
 	HostName string `toml:"hostname"`
 	// Port is the SSH TCP port (defaults to 22).
@@ -401,6 +404,11 @@ func (c *Config) Validate() error {
 		if h == nil {
 			continue
 		}
+		if h.MountSubdir != "" {
+			if err := validateHostName(h.MountSubdir); err != nil {
+				return fmt.Errorf("host %q mount_subdir: %w", name, err)
+			}
+		}
 		if h.Port < 0 || h.Port > 65535 {
 			return fmt.Errorf("host %q: invalid port %d", name, h.Port)
 		}
@@ -489,8 +497,17 @@ func ResolveHosts(cfg *Config, cliHosts []string, sshCfg *SSHConfig) ([]*HostCon
 
 	curUser := currentUsername()
 	out := make([]*HostConfig, 0, len(names))
+	seenDirs := make(map[string]string, len(names))
 	for _, name := range names {
 		h := resolveSingleHost(name, cfg, sshCfg, curUser)
+		dir := h.EffectiveMountDir()
+		if err := validateHostName(dir); err != nil {
+			return nil, fmt.Errorf("host %q mount_subdir: %w", name, err)
+		}
+		if prev, dup := seenDirs[dir]; dup {
+			return nil, fmt.Errorf("duplicate mount_subdir %q for hosts %q and %q", dir, prev, name)
+		}
+		seenDirs[dir] = name
 		out = append(out, h)
 	}
 	return out, nil
@@ -544,6 +561,9 @@ func resolveSingleHost(name string, cfg *Config, sshCfg *SSHConfig, curUser stri
 	// Layer 2: Explicit [hosts.<name>] overrides from config.toml.
 	var cfgIDs []string
 	if h := cfg.Hosts[name]; h != nil {
+		if s := strings.TrimSpace(h.MountSubdir); s != "" {
+			res.MountSubdir = s
+		}
 		if h.HostName != "" {
 			res.HostName = h.HostName
 		}
@@ -608,6 +628,14 @@ func resolveSingleHost(name string, cfg *Config, sshCfg *SSHConfig, curUser stri
 		addID(ExpandPath(def))
 	}
 	return res
+}
+
+// EffectiveMountDir returns MountSubdir when configured, or Name otherwise.
+func (h *HostConfig) EffectiveMountDir() string {
+	if s := strings.TrimSpace(h.MountSubdir); s != "" {
+		return s
+	}
+	return h.Name
 }
 
 // Address formats the host's user@hostname:port connection string.

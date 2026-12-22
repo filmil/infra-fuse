@@ -282,3 +282,36 @@ func TestTokenHelperConfigRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("expected validation error for negative token_helper_timeout_sec")
 	}
 }
+
+func TestMountSubdirRoundTripAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config")
+	cfg := Default(false)
+	cfg.RootFolder = "/Work"
+	cfg.MountSubdir = "work-drive"
+
+	if err := Save(cfgPath, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	loaded, _, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if loaded.MountSubdir != "work-drive" {
+		t.Fatalf("MountSubdir = %q, want work-drive", loaded.MountSubdir)
+	}
+	if got := loaded.EffectiveMountSubdir("filmil@gmail.com"); got != "work-drive" {
+		t.Fatalf("EffectiveMountSubdir = %q, want work-drive", got)
+	}
+	if got := Default(false).EffectiveMountSubdir("filmil@gmail.com"); got != "filmil@gmail.com" {
+		t.Fatalf("EffectiveMountSubdir(default) = %q, want filmil@gmail.com", got)
+	}
+
+	for _, bad := range []string{"a/b", ".", "..", ".status", "README.md", "AGENTS.md"} {
+		c := Default(false)
+		c.MountSubdir = bad
+		if err := c.Validate(); err == nil {
+			t.Errorf("expected Validate error for mount_subdir %q", bad)
+		}
+	}
+}

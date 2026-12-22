@@ -107,7 +107,7 @@ func run(args []string) int {
 		sm := sftpclient.NewSessionManager(h)
 		managers = append(managers, sm)
 		hostMounts = append(hostMounts, sftpfs.HostMount{
-			Name:   h.Name,
+			Name:   h.EffectiveMountDir(),
 			Config: h,
 			Client: sm,
 		})

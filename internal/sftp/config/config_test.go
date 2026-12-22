@@ -248,3 +248,45 @@ func TestDiscoverConfigPathsOrdersPrimaryFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestHostMountSubdirAndCollisionDetection(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "sftp.toml")
+	body := `
+[hosts.prod_data]
+hostname = "prod.example.com"
+remote_path = "/srv/data"
+mount_subdir = "prod-data"
+
+[hosts.prod_logs]
+hostname = "prod.example.com"
+remote_path = "/var/log"
+mount_subdir = "prod-logs"
+`
+	if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	hosts, err := ResolveHosts(cfg, nil, nil)
+	if err != nil {
+		t.Fatalf("ResolveHosts: %v", err)
+	}
+	if len(hosts) != 2 || hosts[0].EffectiveMountDir() != "prod-data" || hosts[1].EffectiveMountDir() != "prod-logs" {
+		t.Fatalf("unexpected resolved mount subdirs: %+v", hosts)
+	}
+
+	// Colliding mount_subdir values must be rejected.
+	cfg.Hosts["prod_logs"].MountSubdir = "prod-data"
+	if _, err := ResolveHosts(cfg, nil, nil); err == nil {
+		t.Fatalf("expected error for colliding mount_subdir values")
+	}
+
+	// Reserved or invalid mount_subdir must be rejected by Validate.
+	cfg.Hosts["prod_logs"].MountSubdir = ".status"
+	if err := cfg.Validate(); err == nil {
+		t.Fatalf("expected error for reserved mount_subdir .status")
+	}
+}

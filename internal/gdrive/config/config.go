@@ -128,6 +128,9 @@ type Config struct {
 	LogTo string
 	// RootFolder sets a Drive folder ID or remote path ("/sub/dir") as mount root.
 	RootFolder string
+	// MountSubdir overrides the subdirectory name exposed under the mount root
+	// for this account (defaults to the account label).
+	MountSubdir string
 	// TeamDriveID mounts a specific Google Shared Drive by ID.
 	TeamDriveID string
 	// MetadataMemoryCache keeps metadata in memory and flushes periodically to SQLite. Default true.
@@ -275,7 +278,37 @@ func (c *Config) Validate() error {
 	if c.TokenHelperTTLSec < 0 {
 		return errors.New("token_helper_ttl_sec should be >= 0")
 	}
+	if c.MountSubdir != "" {
+		if err := ValidateMountSubdir(c.MountSubdir); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// ValidateMountSubdir checks that name is a safe single directory component
+// that does not collide with reserved mount root entries.
+func ValidateMountSubdir(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("mount_subdir cannot be empty")
+	}
+	if strings.Contains(name, "/") || name == "." || name == ".." {
+		return fmt.Errorf("invalid mount_subdir %q", name)
+	}
+	switch name {
+	case ".status", "README.md", "AGENTS.md":
+		return fmt.Errorf("mount_subdir %q conflicts with reserved mount root entry", name)
+	}
+	return nil
+}
+
+// EffectiveMountSubdir returns MountSubdir when configured, or label otherwise.
+func (c *Config) EffectiveMountSubdir(label string) string {
+	if s := strings.TrimSpace(c.MountSubdir); s != "" {
+		return s
+	}
+	return label
 }
 
 // ApplyDocsMode applies a preset from -docsmode ("libreoffice", "msoffice",

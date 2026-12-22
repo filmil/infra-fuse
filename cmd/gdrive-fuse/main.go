@@ -37,12 +37,13 @@ import (
 )
 
 type preparedAccount struct {
-	label      string
-	cfg        *config.Config
-	appDir     config.AppDir
-	state      *config.State
-	authMgr    *auth.Manager
-	clearCache bool
+	label       string
+	mountSubdir string
+	cfg         *config.Config
+	appDir      config.AppDir
+	state       *config.State
+	authMgr     *auth.Manager
+	clearCache  bool
 }
 
 func main() {
@@ -75,6 +76,10 @@ func run(args []string) int {
 	accounts, code := prepareAccounts(opts, forceRO)
 	if code != 0 {
 		return code
+	}
+	if err := checkUniqueMountSubdirs(accounts); err != nil {
+		glog.Errorf("%s: %v", gdrivefs.DaemonName, err)
+		return 2
 	}
 
 	var mountpoint string
@@ -402,7 +407,19 @@ func finalizePreparedAccount(opts *cliOptions, label string, cfg *config.Config,
 		cfg.ReadOnly = true
 	}
 
+	mountSubdir := cfg.EffectiveMountSubdir(label)
 	appDir := config.ResolveAppDir(cfg, cfgPath, opts.baseDir, label, xdgActive)
+	// Isolate cache directory when mounting the same account under a custom
+	// mount_subdir (for example two different root_folder paths) so separate
+	// roots never share one cache.db.
+	if cfg.CacheDirectory == "" && mountSubdir != label {
+		if xdgActive {
+			appDir.CacheDir = filepath.Join(config.XDGCacheRoot(), mountSubdir)
+		} else {
+			appDir.CacheDir = filepath.Join(appDir.DataDir, "cache-"+mountSubdir)
+		}
+		appDir.CacheDBPath = filepath.Join(appDir.CacheDir, "cache.db")
+	}
 	if err := appDir.EnsureDirectories(); err != nil {
 		glog.Errorf("%s: creating directories for %s: %v", gdrivefs.DaemonName, label, err)
 		return nil, 1
@@ -432,18 +449,41 @@ func finalizePreparedAccount(opts *cliOptions, label string, cfg *config.Config,
 	})
 
 	return &preparedAccount{
-		label:      label,
-		cfg:        cfg,
-		appDir:     appDir,
-		state:      state,
-		authMgr:    authMgr,
-		clearCache: clearCache,
+		label:       label,
+		mountSubdir: cfg.EffectiveMountSubdir(label),
+		cfg:         cfg,
+		appDir:      appDir,
+		state:       state,
+		authMgr:     authMgr,
+		clearCache:  clearCache,
 	}, 0
 }
 
+func checkUniqueMountSubdirs(accounts []*preparedAccount) error {
+	seen := make(map[string]string, len(accounts))
+	for _, pa := range accounts {
+		subdir := pa.mountSubdir
+		if subdir == "" {
+			subdir = pa.label
+		}
+		if err := config.ValidateMountSubdir(subdir); err != nil {
+			return fmt.Errorf("account %q: %w", pa.label, err)
+		}
+		if prev, dup := seen[subdir]; dup {
+			return fmt.Errorf("duplicate mount_subdir %q for accounts %q and %q", subdir, prev, pa.label)
+		}
+		seen[subdir] = pa.label
+	}
+	return nil
+}
+
 func mountAccount(ctx context.Context, opts *cliOptions, pa *preparedAccount, rootMountpoint string, adopted bool) (gdrivefs.AccountMount, *gdrivefs.Engine) {
+	mountName := pa.mountSubdir
+	if mountName == "" {
+		mountName = pa.label
+	}
 	am := gdrivefs.AccountMount{
-		Label:      pa.label,
+		Label:      mountName,
 		ConfigPath: pa.appDir.ConfigPath,
 		CacheDir:   pa.appDir.CacheDir,
 	}
@@ -500,13 +540,13 @@ func mountAccount(ctx context.Context, opts *cliOptions, pa *preparedAccount, ro
 	})
 
 	eng := gdrivefs.NewEngine(gdrivefs.EngineOptions{
-		Label:      pa.label,
+		Label:      mountName,
 		ConfigPath: pa.appDir.ConfigPath,
 		Config:     pa.cfg,
 		Store:      store,
 		MemBuf:     memBuf,
 		Client:     driveClient,
-		Mountpoint: filepath.Join(rootMountpoint, pa.label),
+		Mountpoint: filepath.Join(rootMountpoint, mountName),
 		SkipTrash:  opts.skipTrash,
 		DeviceMode: opts.device,
 	})
