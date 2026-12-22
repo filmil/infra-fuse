@@ -1,0 +1,79 @@
+name: Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: "43 7 * * 0"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@0.19.0
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}-${{ github.job }}
+          repository-cache: true
+
+      - name: Compute daily cache key
+        id: cachekey
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache build artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/bazel
+          key: ${{ runner.os }}-bazel-${{ steps.cachekey.outputs.day }}
+          restore-keys: |
+            ${{ runner.os }}-bazel-
+
+      - name: Build
+        run: bazel build //...
+
+      - name: Test
+        run: bazel test --test_output=errors //...
+
+      - name: Race detector tests
+        run: bazel test --@rules_go//go/config:race --test_output=errors -- //... -//third_party/...
+
+      - name: Verify BCR-only dependency graph
+        run: bazel --ignore_all_rc_files mod graph --registry=https://bcr.bazel.build
+
+      - name: Verify go vet via rules_go
+        run: bazel run @rules_go//go -- vet ./pkg/... $(test -d internal && echo ./internal/...) $(test -d cmd && echo ./cmd/...)
+
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        bazel: ["8.x", "9.x"]
+    runs-on: ubuntu-latest
+    env:
+      USE_BAZEL_VERSION: ${{ matrix.bazel }}
+    defaults:
+      run:
+        working-directory: integration
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@0.19.0
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}-${{ github.job }}-${{ matrix.bazel }}
+          repository-cache: true
+
+      - name: Test integration module against BCR alone
+        run: bazel test --registry=https://bcr.bazel.build --test_output=errors //...
