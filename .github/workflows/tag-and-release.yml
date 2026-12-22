@@ -157,7 +157,7 @@ jobs:
           bazel build -c opt --config=release \
             --platforms=@rules_go//go/toolchain:${{ matrix.os }}_${{ matrix.arch }} \
             --//release:name_part_from_command_line=${{ matrix.os }}-${{ matrix.arch }} \
-            //release:gdrive-fuse-zip //release:sftp-fuse-zip //release:dropbox-fuse-zip
+            //release:gdrive-fuse-zip //release:sftp-fuse-zip //release:dropbox-fuse-zip //release:cloud-fuse-zip
 
       - name: Verify stamped versions on linux_amd64
         if: matrix.os == 'linux' && matrix.arch == 'amd64'
@@ -165,7 +165,8 @@ jobs:
           for bin in \
             bazel-bin/cmd/gdrive-fuse/gdrive-fuse_/gdrive-fuse \
             bazel-bin/cmd/sftp-fuse/sftp-fuse_/sftp-fuse \
-            bazel-bin/cmd/dropbox-fuse/dropbox-fuse_/dropbox-fuse; do
+            bazel-bin/cmd/dropbox-fuse/dropbox-fuse_/dropbox-fuse \
+            bazel-bin/cmd/cloud-fuse/cloud-fuse_/cloud-fuse; do
             out="$("${bin}" -version)"
             echo "${out}"
             grep -qx "Release:    ${{ needs.tag.outputs.tag_name }}" <<< "${out}"
@@ -179,6 +180,7 @@ jobs:
             bazel-bin/release/gdrive-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
             bazel-bin/release/sftp-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
             bazel-bin/release/dropbox-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
+            bazel-bin/release/cloud-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
 
       - name: Extract attestation bundle
         run: |
@@ -195,6 +197,7 @@ jobs:
             bazel-bin/release/gdrive-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
             bazel-bin/release/sftp-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
             bazel-bin/release/dropbox-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
+            bazel-bin/release/cloud-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip
             infra-fuse-${{ matrix.os }}-${{ matrix.arch }}.intoto.jsonl
 
   manual:

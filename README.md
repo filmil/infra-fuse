@@ -13,6 +13,7 @@
 | `gdrive-fuse` | `//cmd/gdrive-fuse` | Multi-account Google Drive FUSE daemon compatible with `google-drive-ocamlfuse` | `$XDG_CONFIG_HOME/gdfuse/` |
 | `sftp-fuse` | `//cmd/sftp-fuse` | Multi-host resilient SFTP FUSE daemon that survives Wi-Fi and VPN drops | `$XDG_CONFIG_HOME/infra-fuse/sftp/` |
 | `dropbox-fuse` | `//cmd/dropbox-fuse` | Multi-account fortified Dropbox FUSE daemon sharing the swappable cache subsystem | `$XDG_CONFIG_HOME/infra-fuse/dropbox/` |
+| `cloud-fuse` | `//cmd/cloud-fuse` | Multi-profile S3, Cloudflare R2, MinIO, and GCS object-storage FUSE daemon | `$XDG_CONFIG_HOME/infra-fuse/cloud/` |
 
 ## Architecture
 
@@ -207,6 +208,34 @@ mount_subdir = "personal"
 dropbox-fuse ~/d
 ```
 
+## `cloud-fuse`
+
+`cloud-fuse` mounts multiple S3-compatible (AWS S3, Cloudflare R2, MinIO) and Google Cloud Storage profiles under one mount point (`~/cloud/<profile>/<bucket>/`).
+It shares the swappable metadata cache (`sqlite`, `snapshot`, `sqlite-lru`), bounded LRU disk read cache, streaming `MemoryBuffers` with HTTP Range read-ahead, and `pkg/supervise` + `pkg/journal` fortification.
+
+### Configuration and usage
+
+`cloud-fuse` discovers `*.toml` files under `$XDG_CONFIG_HOME/infra-fuse/cloud/` (default `~/.config/infra-fuse/cloud/`).
+Each profile supports read-only mode, `mount_subdir`, bounded write-back cache limits (`max_writeback_cache_mb`), and automatic S3 multipart uploads.
+
+```toml
+[profiles.r2]
+provider = "r2"
+endpoint = "https://<account-id>.r2.cloudflarestorage.com"
+access_key_id = "<key-id>"
+secret_access_key_file = "~/.secrets/r2-secret"
+buckets = ["assets"]
+
+[profiles.gcp]
+provider = "gcs"
+project_id = "my-gcp-project"
+token_helper = "gcloud auth print-access-token"
+```
+
+```sh
+cloud-fuse ~/cloud
+```
+
 ## Building and testing
 
 Every build tool comes from `MODULE.bazel`.
@@ -223,7 +252,7 @@ cd integration && bazel test --registry=https://bcr.bazel.build //...
 Build the daemon binaries directly:
 
 ```sh
-bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse
+bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse //cmd/cloud-fuse
 ```
 
 Build the IEEEtran PDF user and operator manual:

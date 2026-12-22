@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "client",
+    srcs = [
+        "client.go",
+        "gcs.go",
+        "s3.go",
+    ],
+    importpath = "github.com/filmil/infra-fuse/internal/cloud/client",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//internal/cloud/config",
+        "//pkg/tokenhelper",
+        "@org_golang_x_oauth2//:oauth2",
+        "@org_golang_x_oauth2//google",
+    ],
+)
+
+go_test(
+    name = "client_test",
+    size = "small",
+    srcs = ["client_test.go"],
+    embed = [":client"],
+    deps = [
+        "//internal/cloud/config",
+    ],
+)
