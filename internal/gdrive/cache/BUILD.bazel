@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "cache",
+    srcs = [
+        "buffers.go",
+        "store.go",
+        "types.go",
+    ],
+    importpath = "github.com/filmil/infra-fuse/internal/gdrive/cache",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//internal/gdrive/config",
+        "@com_github_golang_glog//:glog",
+        "@org_modernc_sqlite//:sqlite",
+    ],
+)
+
+go_test(
+    name = "cache_test",
+    size = "small",
+    srcs = ["cache_test.go"],
+    embed = [":cache"],
+    deps = ["//internal/gdrive/config"],
+)
