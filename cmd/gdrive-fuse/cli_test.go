@@ -20,6 +20,7 @@ func TestParseCLIOptionsAndMultiLabels(t *testing.T) {
 		"-hang_timeout", "45s",
 		"-cache_backend", "sqlite-lru",
 		"-cache_lru_entries", "2048",
+		"-token_helper", "gcloud auth print-access-token",
 		"-cc",
 		"/home/filmil/g",
 	}, &stderr)
@@ -38,6 +39,9 @@ func TestParseCLIOptionsAndMultiLabels(t *testing.T) {
 	}
 	if opts.cacheLRUEntries != 2048 {
 		t.Errorf("cacheLRUEntries = %d, want 2048", opts.cacheLRUEntries)
+	}
+	if opts.tokenHelper != "gcloud auth print-access-token" {
+		t.Errorf("tokenHelper = %q", opts.tokenHelper)
 	}
 	if !opts.clearCache {
 		t.Errorf("expected clearCache=true")

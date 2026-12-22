@@ -34,6 +34,7 @@ type cliOptions struct {
 	docsMode           string
 	serviceAccountPath string
 	serviceAccountUser string
+	tokenHelper        string
 	logTo              string
 	scope              string
 	redirectURI        string
@@ -90,6 +91,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs.StringVar(&opts.docsMode, "docsmode", "", "Google Docs mode (libreoffice, msoffice, desktop, off)")
 	fs.StringVar(&opts.serviceAccountPath, "serviceaccountpath", "", "service account JSON credentials path")
 	fs.StringVar(&opts.serviceAccountUser, "serviceaccountuser", "", "Google Workspace user email to impersonate")
+	fs.StringVar(&opts.tokenHelper, "token_helper", "", "external command that prints a bearer access token or JSON token object to stdout")
 	fs.StringVar(&opts.logTo, "log_to", "", "log destination (stdout, -, stderr, or file path)")
 	fs.StringVar(&opts.scope, "scope", "", "custom Drive API OAuth2 scope")
 	fs.StringVar(&opts.redirectURI, "redirect_uri", "", "custom Drive API OAuth2 redirect URI")

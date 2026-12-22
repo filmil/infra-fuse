@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "tokenhelper",
+    srcs = ["tokenhelper.go"],
+    importpath = "github.com/filmil/infra-fuse/pkg/tokenhelper",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@org_golang_x_oauth2//:oauth2",
+    ],
+)
+
+go_test(
+    name = "tokenhelper_test",
+    size = "small",
+    srcs = ["tokenhelper_test.go"],
+    embed = [":tokenhelper"],
+)

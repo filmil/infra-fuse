@@ -285,6 +285,9 @@ func prepareAccount(opts *cliOptions, label string, forceRO bool) (*preparedAcco
 	if opts.serviceAccountUser != "" {
 		cfg.ServiceAccountUserToImpersonate = opts.serviceAccountUser
 	}
+	if opts.tokenHelper != "" {
+		cfg.TokenHelper = opts.tokenHelper
+	}
 	if opts.scope != "" {
 		cfg.Scope = opts.scope
 	}
@@ -341,13 +344,14 @@ func prepareAccount(opts *cliOptions, label string, forceRO bool) (*preparedAcco
 	}
 
 	authMgr := auth.NewManager(auth.Options{
-		Config:    cfg,
-		State:     state,
-		StatePath: appDir.StatePath,
-		Headless:  opts.headless,
-		Device:    opts.device,
-		Browser:   opts.browser,
-		Port:      opts.port,
+		Config:       cfg,
+		State:        state,
+		StatePath:    appDir.StatePath,
+		AccountLabel: label,
+		Headless:     opts.headless,
+		Device:       opts.device,
+		Browser:      opts.browser,
+		Port:         opts.port,
 	})
 
 	return &preparedAccount{
