@@ -44,12 +44,13 @@ Open files, kernel node IDs, and unsaved local cache writes survive the restart 
 
 ### Common logging options
 
-Every daemon accepts the same debugging and logging flags from `pkg/logging`:
+Every daemon accepts the full set of standard `glog` flags and common debugging flags from `pkg/logging` (using either `-flag` or `--flag` syntax):
 
 - `-logtostderr`: write logs directly to standard error (enabled by default).
 - `-alsologtostderr`: write logs to standard error in addition to log files.
 - `-stderrthreshold`: set the minimum severity sent to standard error (`INFO`, `WARNING`, `ERROR`, or `FATAL`).
-- `-v`: set the `glog` verbosity level (for example `-v=2` for detailed connection and request logs).
+- `-v` and `-vmodule`: set global or per-file `glog` verbosity levels (for example `-v=2` or `-vmodule=session=2`).
+- `-log_backtrace_at`, `-log_link`, and `-logbuflevel`: standard `glog` backtrace, symlink, and buffering controls.
 - `-verbose` and `-debug`: enable operational info logs (`V(1)`) or debug logs (`V(2)`), copying `INFO` logs to standard error.
 - `-log_dir` and `-log_to`: write log files to a specific directory or file destination.
 - `-d`: enable raw FUSE protocol request logging.

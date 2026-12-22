@@ -42,3 +42,36 @@ sh_test(
     ],
     data = ["@infra_fuse//cmd/dropbox-fuse"],
 )
+
+sh_test(
+    name = "gdrive_fuse_glog_flags_test",
+    size = "small",
+    srcs = ["glog_flags_test.sh"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/gdrive-fuse)",
+        "gdrive-fuse",
+    ],
+    data = ["@infra_fuse//cmd/gdrive-fuse"],
+)
+
+sh_test(
+    name = "sftp_fuse_glog_flags_test",
+    size = "small",
+    srcs = ["glog_flags_test.sh"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/sftp-fuse)",
+        "sftp-fuse",
+    ],
+    data = ["@infra_fuse//cmd/sftp-fuse"],
+)
+
+sh_test(
+    name = "dropbox_fuse_glog_flags_test",
+    size = "small",
+    srcs = ["glog_flags_test.sh"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/dropbox-fuse)",
+        "dropbox-fuse",
+    ],
+    data = ["@infra_fuse//cmd/dropbox-fuse"],
+)

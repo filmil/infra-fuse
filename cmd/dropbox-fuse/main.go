@@ -26,6 +26,7 @@ import (
 	dbxfs "github.com/filmil/infra-fuse/internal/dropbox/fs"
 	"github.com/filmil/infra-fuse/internal/gdrive/cache"
 	"github.com/filmil/infra-fuse/pkg/journal"
+	"github.com/filmil/infra-fuse/pkg/logging"
 	"github.com/filmil/infra-fuse/pkg/supervise"
 	"github.com/filmil/infra-fuse/pkg/version"
 	"github.com/filmil/infra-fuse/third_party/fuse"
@@ -53,6 +54,10 @@ func run(args []string) int {
 	}
 	if supervise.HandleProbe(opts.fuseProbe) {
 		return 0
+	}
+	if err := logging.Configure(opts.log); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", dbxfs.DaemonName, err)
+		return 2
 	}
 	if opts.mountpoint == "" {
 		glog.Errorf("%s: missing mountpoint argument (use -h for usage)", dbxfs.DaemonName)

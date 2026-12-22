@@ -7,6 +7,9 @@ go_library(
     srcs = ["logging.go"],
     importpath = "github.com/filmil/infra-fuse/pkg/logging",
     visibility = ["//visibility:public"],
+    deps = [
+        "@com_github_golang_glog//:glog",
+    ],
 )
 
 go_test(
@@ -14,7 +17,4 @@ go_test(
     size = "small",
     srcs = ["logging_test.go"],
     embed = [":logging"],
-    deps = [
-        "@com_github_golang_glog//:glog",
-    ],
 )

@@ -7,28 +7,32 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	_ "github.com/golang/glog"
 )
 
-func TestRegisterFlagsAndConfigure(t *testing.T) {
+func TestRegisterFlagsAndConfigureAllGlogFlags(t *testing.T) {
 	opts := DefaultOptions()
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	RegisterFlags(fs, &opts)
 
 	logDir := filepath.Join(t.TempDir(), "logs")
 	args := []string{
-		"-debug",
-		"-v", "3",
-		"-alsologtostderr",
-		"-stderrthreshold", "WARNING",
-		"-log_dir", logDir,
+		"--debug",
+		"--v=3",
+		"--vmodule=session=2,fuse=1",
+		"--log_backtrace_at=main.go:42",
+		"--alsologtostderr",
+		"--stderrthreshold=WARNING",
+		"--logbuflevel=-1",
+		"--log_dir=" + logDir,
 	}
 	if err := fs.Parse(args); err != nil {
 		t.Fatalf("fs.Parse: %v", err)
 	}
 	if !opts.Debug || opts.Verbosity != 3 || !opts.AlsoLogToStderr || opts.LogDir != logDir {
 		t.Fatalf("parsed opts = %+v", opts)
+	}
+	if opts.VModule != "session=2,fuse=1" || opts.LogBacktraceAt != "main.go:42" || opts.LogBufLevel != -1 {
+		t.Fatalf("glog opts = %+v", opts)
 	}
 
 	if err := Configure(opts); err != nil {
@@ -40,6 +44,9 @@ func TestRegisterFlagsAndConfigure(t *testing.T) {
 	if got := flag.CommandLine.Lookup("v").Value.String(); got != "3" {
 		t.Errorf("glog -v = %q, want 3", got)
 	}
+	if got := flag.CommandLine.Lookup("vmodule").Value.String(); got != "session=2,fuse=1" {
+		t.Errorf("glog -vmodule = %q, want session=2,fuse=1", got)
+	}
 	if got := flag.CommandLine.Lookup("logtostderr").Value.String(); got != "false" {
 		t.Errorf("glog -logtostderr = %q, want false when -log_dir is set", got)
 	}
@@ -48,6 +55,9 @@ func TestRegisterFlagsAndConfigure(t *testing.T) {
 	}
 	if got := flag.CommandLine.Lookup("stderrthreshold").Value.String(); got != "0" && got != "INFO" {
 		t.Errorf("glog -stderrthreshold = %q, want 0 (INFO) when -debug is set", got)
+	}
+	if got := flag.CommandLine.Lookup("logbuflevel").Value.String(); got != "-1" {
+		t.Errorf("glog -logbuflevel = %q, want -1", got)
 	}
 }
 
