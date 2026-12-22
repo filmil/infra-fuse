@@ -29,6 +29,8 @@ import (
 type SessionManager struct {
 	cfg *config.HostConfig
 
+	dialMu sync.Mutex
+
 	mu                sync.Mutex
 	sshClient         *ssh.Client
 	sftpClient        *sftp.Client
@@ -255,6 +257,23 @@ func (m *SessionManager) ensureConnected(ctx context.Context, bypassBackoff bool
 		m.mu.Unlock()
 		return c, nil
 	}
+	m.mu.Unlock()
+
+	// Serialize concurrent dials so a foreground FUSE request waits for an
+	// in-flight background connect instead of falsely hitting reconnect backoff.
+	m.dialMu.Lock()
+	defer m.dialMu.Unlock()
+
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, errors.New("sftp session closed")
+	}
+	if m.sftpClient != nil {
+		c := m.sftpClient
+		m.mu.Unlock()
+		return c, nil
+	}
 	if !bypassBackoff && m.cfg.ReconnectBackoff.Duration > 0 && !m.lastDialAttempt.IsZero() {
 		if since := time.Since(m.lastDialAttempt); since < m.cfg.ReconnectBackoff.Duration {
 			lastErr := m.lastErr
@@ -265,7 +284,6 @@ func (m *SessionManager) ensureConnected(ctx context.Context, bypassBackoff bool
 			return nil, fmt.Errorf("sftp %s reconnect backoff active", m.cfg.Name)
 		}
 	}
-	m.lastDialAttempt = time.Now()
 	m.state = "connecting"
 	m.mu.Unlock()
 
@@ -273,6 +291,7 @@ func (m *SessionManager) ensureConnected(ctx context.Context, bypassBackoff bool
 	sshClient, sftpClient, agConn, err := m.dial(ctx)
 	if err != nil {
 		m.mu.Lock()
+		m.lastDialAttempt = time.Now()
 		m.state = "error"
 		m.lastErr = err.Error()
 		m.mu.Unlock()
