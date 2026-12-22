@@ -61,9 +61,11 @@ Mounting `gdrive-fuse` at `~/g` exposes:
 ### Config, state, and auth reuse
 
 - Places configuration, state, and cache files in XDG Base Directory locations by default:
-  - Config: `$XDG_CONFIG_HOME/gdfuse/<label>/config` (defaults to `~/.config/gdfuse/<label>/config`)
+  - Multi-account mount config (optional): `$XDG_CONFIG_HOME/gdfuse/config.toml` (or any file passed via `-config`)
+  - Per-account config: `$XDG_CONFIG_HOME/gdfuse/<label>/config` (defaults to `~/.config/gdfuse/<label>/config`)
   - State: `$XDG_DATA_HOME/gdfuse/<label>/state` (defaults to `~/.local/share/gdfuse/<label>/state`)
   - Cache: `$XDG_CACHE_HOME/gdfuse/<label>/` (defaults to `~/.cache/gdfuse/<label>/`)
+- Supports defining multiple accounts inside a single TOML mount file using `[accounts.<label>]` tables with shared top-level defaults and optional per-account `config_path` references.
 - Automatically detects and reuses existing legacy `~/.gdfuse/<label>/config` and `state` files (as well as `-o gdfroot=<dir>` and `data_directory` / `cache_directory` overrides).
 - Reads and writes `google-drive-ocamlfuse` 0.9.x TOML v1 configuration files (`config_version = 1` with `[auth]`, `[mount]`, `[docs]`, `[cache]`, `[io]`, `[network]`, `[async]`, and `[logging]` sections).
 - Reads legacy `key=value` config files and migrates them safely with a `.bak` backup.
