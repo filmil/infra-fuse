@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "fs",
+    srcs = [
+        "engine.go",
+        "fuse.go",
+        "status.go",
+    ],
+    importpath = "github.com/filmil/infra-fuse/internal/dropbox/fs",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//internal/dropbox/api",
+        "//internal/dropbox/config",
+        "//internal/gdrive/cache",
+        "//pkg/journal",
+        "//pkg/supervise",
+        "//pkg/version",
+        "//third_party/fuse",
+        "//third_party/fuse/fs",
+        "@com_github_golang_glog//:glog",
+    ],
+)
+
+go_test(
+    name = "fs_test",
+    size = "small",
+    srcs = [
+        "fs_test.go",
+        "restart_test.go",
+    ],
+    embed = [":fs"],
+    deps = [
+        "//internal/dropbox/api",
+        "//internal/dropbox/config",
+        "//internal/gdrive/cache",
+        "//pkg/journal",
+        "//third_party/fuse",
+    ],
+)
