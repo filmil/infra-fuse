@@ -33,13 +33,14 @@ const (
 // AGENTS.md. It implements fs.TableObserver so node/handle tables and dirty
 // local cache files survive server restarts.
 type FuseFS struct {
-	mountpoint  string
-	probeName   string
-	supervised  bool
-	hangTimeout time.Duration
-	startedAt   time.Time
-	uid         uint32
-	gid         uint32
+	mountpoint      string
+	fuseControlPath string
+	probeName       string
+	supervised      bool
+	hangTimeout     time.Duration
+	startedAt       time.Time
+	uid             uint32
+	gid             uint32
 
 	accounts map[string]*AccountMount
 
@@ -81,16 +82,17 @@ func NewMultiFuseFS(opts MultiOptions) *FuseFS {
 		accs[a.Label] = &a
 	}
 	f := &FuseFS{
-		mountpoint:  opts.Mountpoint,
-		probeName:   supervise.ProbeName(DaemonName),
-		supervised:  opts.Supervised,
-		hangTimeout: opts.HangTimeout,
-		startedAt:   time.Now(),
-		uid:         uid,
-		gid:         gid,
-		accounts:    accs,
-		nodeMap:     make(map[string]*fuseNode),
-		byID:        make(map[fuse.NodeID]*fuseNode),
+		mountpoint:      opts.Mountpoint,
+		fuseControlPath: opts.FuseControlPath,
+		probeName:       supervise.ProbeName(DaemonName),
+		supervised:      opts.Supervised,
+		hangTimeout:     opts.HangTimeout,
+		startedAt:       time.Now(),
+		uid:             uid,
+		gid:             gid,
+		accounts:        accs,
+		nodeMap:         make(map[string]*fuseNode),
+		byID:            make(map[fuse.NodeID]*fuseNode),
 	}
 	f.root = &fuseNode{
 		fs:      f,

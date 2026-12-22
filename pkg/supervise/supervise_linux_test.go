@@ -15,6 +15,9 @@ func TestLinuxMountinfoAndMemfd(t *testing.T) {
 	if got := mountMinor(sample, "/mnt/missing"); got != "" {
 		t.Fatalf("mountMinor missing = %q, want empty", got)
 	}
+	if got := ConnectionPath("/nonexistent/mountpoint/for/test"); got != "" {
+		t.Fatalf("ConnectionPath(nonexistent) = %q, want empty", got)
+	}
 
 	f, err := memFile("supervise-test")
 	if err != nil {

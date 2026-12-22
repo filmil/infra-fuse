@@ -49,7 +49,7 @@ Mounting `gdrive-fuse` at `~/g` exposes:
 - `~/g/<account>/`: one subdirectory per Google Drive account (for example `~/g/filmil@gmail.com/` and `~/g/work@example.com/`).
   Each account subdirectory contains its Drive files plus `<account>/.Trash/`, `<account>/.shared/`, and `<account>/lost+found/`.
 - `~/g/.status/`: read-only live status files generated from memory without network calls:
-  - `.status/daemon`: daemon version, PID, uptime, mode, and mount point.
+  - `.status/daemon`: daemon version, PID, uptime, mode, mount point, and kernel FUSE control session path (`fuse_control_path`).
   - `.status/accounts`: tab-separated summary of state, cache usage, upload queue depth, and last sync time per account.
   - `.status/<account>`: detailed key-value metrics and last error for one account.
 - `~/g/README.md`: read-only guide explaining the mount point layout and mounted accounts.
