@@ -5,6 +5,94 @@
 # infra-fuse
 
 `infra-fuse` is a repository of useful infrastructure FUSE daemons written in Go and built hermetically with Bazel.
+The first daemon in this repository is `gdrive-fuse`, a Go port of `google-drive-ocamlfuse`.
+
+## Architecture
+
+Each daemon separates kernel mount ownership from request serving, using the supervision model developed in `filmil/upspin` (`upspinfs`).
+On Linux (`-supervise`, enabled by default), the binary splits into two processes:
+
+```
+Linux Kernel (VFS / FUSE)
+  /dev/fuse                 /sys/fs/fuse/connections/<minor>
+    ^   |                         | (waiting / abort)
+    |   | fd 3 (inherited)        v
++-------------------------------------------------------------+
+| Supervisor Process (gdrive-fuse -supervise=true)            |
+|  - Calls fuse.Mount() once and runs FUSE_INIT               |
+|  - Holds /dev/fuse (fd 3) and memfd journal (fd 4) open     |
+|  - Spawns serving child with Pdeathsig=SIGKILL              |
+|  - Watches liveness via out-of-process memory probes        |
++----------------------------+--------------------------------+
+                             | ExtraFiles: fd 3, fd 4
+                             v
++-------------------------------------------------------------+
+| Serving Child Process (gdrive-fuse -supervise=false)        |
+|  - Adopts /dev/fuse via fuse.Adopt() without FUSE_INIT      |
+|  - Replays memfd journal and restores FUSE node/handle IDs  |
+|  - Aborts up to 65536 lost requests with EIO (AbortLost)    |
+|  - Flushes restored dirty writes to Google Drive            |
++-------------------------------------------------------------+
+```
+
+When the serving child crashes or stops answering probes for `-hang_timeout` (default 1 minute) while kernel requests wait, the supervisor replaces the child without unmounting.
+Open files, kernel node IDs, and unsaved local cache writes survive the restart through the in-memory `memfd` journal (`pkg/journal`).
+
+## `gdrive-fuse`
+
+`gdrive-fuse` mounts one or more Google Drive accounts under a single root mount point (for example `~/g`) over Google Drive API v3 and stays compatible with existing `google-drive-ocamlfuse` profiles.
+
+### Multi-account mount layout
+
+Mounting `gdrive-fuse` at `~/g` exposes:
+
+- `~/g/<account>/`: one subdirectory per Google Drive account (for example `~/g/filmil@gmail.com/` and `~/g/work@example.com/`).
+  Each account subdirectory contains its Drive files plus `<account>/.Trash/`, `<account>/.shared/`, and `<account>/lost+found/`.
+- `~/g/.status/`: read-only live status files generated from memory without network calls:
+  - `.status/daemon`: daemon version, PID, uptime, mode, and mount point.
+  - `.status/accounts`: tab-separated summary of state, cache usage, upload queue depth, and last sync time per account.
+  - `.status/<account>`: detailed key-value metrics and last error for one account.
+- `~/g/README.md`: read-only guide explaining the mount point layout and mounted accounts.
+- `~/g/AGENTS.md`: read-only instructions explaining to AI coding agents how to navigate and use the mount point efficiently.
+
+### Config, state, and auth reuse
+
+- Places configuration, state, and cache files in XDG Base Directory locations by default:
+  - Config: `$XDG_CONFIG_HOME/gdfuse/<label>/config` (defaults to `~/.config/gdfuse/<label>/config`)
+  - State: `$XDG_DATA_HOME/gdfuse/<label>/state` (defaults to `~/.local/share/gdfuse/<label>/state`)
+  - Cache: `$XDG_CACHE_HOME/gdfuse/<label>/` (defaults to `~/.cache/gdfuse/<label>/`)
+- Automatically detects and reuses existing legacy `~/.gdfuse/<label>/config` and `state` files (as well as `-o gdfroot=<dir>` and `data_directory` / `cache_directory` overrides).
+- Reads and writes `google-drive-ocamlfuse` 0.9.x TOML v1 configuration files (`config_version = 1` with `[auth]`, `[mount]`, `[docs]`, `[cache]`, `[io]`, `[network]`, `[async]`, and `[logging]` sections).
+- Reads legacy `key=value` config files and migrates them safely with a `.bak` backup.
+- Supports all `google-drive-ocamlfuse` authentication methods: desktop OAuth2 loopback authorization, `-headless`, `-device`, Google service accounts (`-serviceaccountpath`, `-serviceaccountuser`), and the GAE proxy authorization and token refresh flow.
+
+### Multi-tier caching
+
+- **Hot in-memory metadata index**: serves `getattr` and `readdir` hits from O(1) path and parent maps when `metadata_memory_cache = true`, flushing dirty state periodically to SQLite (`cache.db`).
+- **Incremental Drive changes sync**: polls `changes.list` after `metadata_cache_time` seconds so unchanged folders stay cached without full directory re-listings.
+- **LRU disk content cache**: stores downloaded files in `cache_directory`, verifies existing files by MD5 checksum to skip redundant downloads, and evicts oldest `Synchronized` files when `max_cache_size_mb` is exceeded.
+- **Streaming memory buffer pool**: streams files larger than `large_file_threshold_mb` via HTTP `Range` requests with concurrent read-ahead prefetching (`read_ahead_buffers`) and optional buffered writes (`write_buffers`).
+- **Background workers**: supports `async_upload_queue` with bounded concurrency and `background_folder_fetching`.
+
+### Usage
+
+Mount all profiles configured under `~/.gdfuse/` at `~/g`:
+
+```sh
+gdrive-fuse -o allow_other ~/g
+```
+
+Mount specific accounts by repeating `-label` or passing a comma-separated list:
+
+```sh
+gdrive-fuse -o allow_other -label "filmil@gmail.com" -label "work@example.com" ~/g
+```
+
+Authorize a new profile without mounting:
+
+```sh
+gdrive-fuse -label "user@gmail.com" -id "<client-id>" -secret "<client-secret>"
+```
 
 ## Building and testing
 
@@ -14,9 +102,15 @@ Do not invoke a host `go` binary or host C compiler.
 ```sh
 bazel build //...
 bazel test //...
-bazel test --@rules_go//go/config:race -- //... -//third_party/...
+bazel test --@rules_go//go/config:race //pkg/... //internal/... //cmd/...
 bazel --ignore_all_rc_files mod graph --registry=https://bcr.bazel.build
 cd integration && bazel test --registry=https://bcr.bazel.build //...
+```
+
+Build the `gdrive-fuse` binary directly:
+
+```sh
+bazel build -c opt //cmd/gdrive-fuse
 ```
 
 ## Registry notice
