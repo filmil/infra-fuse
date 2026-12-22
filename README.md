@@ -14,6 +14,7 @@
 | `sftp-fuse` | `//cmd/sftp-fuse` | Multi-host resilient SFTP FUSE daemon that survives Wi-Fi and VPN drops | `$XDG_CONFIG_HOME/infra-fuse/sftp/` |
 | `dropbox-fuse` | `//cmd/dropbox-fuse` | Multi-account fortified Dropbox FUSE daemon sharing the swappable cache subsystem | `$XDG_CONFIG_HOME/infra-fuse/dropbox/` |
 | `cloud-fuse` | `//cmd/cloud-fuse` | Multi-profile S3, Cloudflare R2, MinIO, and GCS object-storage FUSE daemon | `$XDG_CONFIG_HOME/infra-fuse/cloud/` |
+| `backup-fuse` | `//cmd/backup-fuse` | Read-only restic and borg backup repository FUSE daemon with backup health monitoring | `$XDG_CONFIG_HOME/infra-fuse/backup/` |
 
 ## Architecture
 
@@ -236,6 +237,37 @@ token_helper = "gcloud auth print-access-token"
 cloud-fuse ~/cloud
 ```
 
+## `backup-fuse`
+
+`backup-fuse` mounts one or more `restic` and `borg` backup repositories read-only under a single root mount point (for example `~/backups/<repo>/snapshots/`).
+It exposes backup freshness, snapshot counts, and periodic integrity check results in `.status/` while caching decrypted file contents locally with bounded LRU disk eviction.
+
+### Configuration and usage
+
+`backup-fuse` reads repository definitions from `$XDG_CONFIG_HOME/infra-fuse/backup/*.toml` (default `~/.config/infra-fuse/backup/`).
+Plaintext passphrases are forbidden in configuration files; supply `password_file` or `password_command` instead.
+Set `mount_subdir` under `[repos.<name>]` to customize the mount directory name and `expose_latest = true` (default) to expose `<repo>/latest` pointing to `snapshots/<newest>`.
+
+```toml
+max_cache_size_mb = 512
+refresh_interval_sec = 300
+check_interval_sec = 86400
+
+[repos.laptop]
+format = "restic"
+repository = "/srv/backups/restic/laptop"
+password_file = "~/.config/infra-fuse/backup/laptop.pass"
+
+[repos.nas]
+format = "borg"
+repository = "ssh://backup@nas/pool/borg"
+password_command = "pass show backup/nas"
+```
+
+```sh
+backup-fuse ~/backups
+```
+
 ## Building and testing
 
 Every build tool comes from `MODULE.bazel`.
@@ -252,7 +284,7 @@ cd integration && bazel test --registry=https://bcr.bazel.build //...
 Build the daemon binaries directly:
 
 ```sh
-bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse //cmd/cloud-fuse
+bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse //cmd/cloud-fuse //cmd/backup-fuse
 ```
 
 Build the IEEEtran PDF user and operator manual:
