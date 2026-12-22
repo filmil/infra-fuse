@@ -5,11 +5,14 @@
 # infra-fuse
 
 `infra-fuse` is a repository of useful infrastructure FUSE daemons written in Go and built hermetically with Bazel.
-It currently ships two fortified multi-target daemons:
 
-- `gdrive-fuse`: a multi-account Go port of `google-drive-ocamlfuse`.
-- `sftp-fuse`: a multi-host resilient SFTP FUSE daemon that survives Wi-Fi and VPN drops.
-- `dropbox-fuse`: a multi-account fortified Dropbox FUSE daemon sharing the swappable cache subsystem.
+## Available programs
+
+| Program | Bazel target | Purpose | XDG config location |
+| --- | --- | --- | --- |
+| `gdrive-fuse` | `//cmd/gdrive-fuse` | Multi-account Google Drive FUSE daemon compatible with `google-drive-ocamlfuse` | `$XDG_CONFIG_HOME/gdfuse/` |
+| `sftp-fuse` | `//cmd/sftp-fuse` | Multi-host resilient SFTP FUSE daemon that survives Wi-Fi and VPN drops | `$XDG_CONFIG_HOME/infra-fuse/sftp/` |
+| `dropbox-fuse` | `//cmd/dropbox-fuse` | Multi-account fortified Dropbox FUSE daemon sharing the swappable cache subsystem | `$XDG_CONFIG_HOME/infra-fuse/dropbox/` |
 
 ## Architecture
 

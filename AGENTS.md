@@ -30,6 +30,8 @@ Read `README.md` first to understand the repository layout and build commands.
   without explicit permission).
 - Never use `glog.Fatalf`; log at `glog.Errorf` and call `os.Exit(1)` instead.
 - Document every exported symbol, config field, CLI flag, and exit status.
+- Keep the **Available programs** table in `README.md` updated whenever a daemon binary is added, renamed, or removed.
+- Wire every daemon binary to `pkg/logging` so all standard `glog` flags work uniformly, and add both version and glog-flag integration tests in `integration/BUILD.bazel`.
 - Write unit tests for every new package and feature.
 
 ## Git and pull requests
