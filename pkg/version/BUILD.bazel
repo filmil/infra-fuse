@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "version",
+    srcs = ["version.go"],
+    importpath = "github.com/filmil/infra-fuse/pkg/version",
+    visibility = ["//visibility:public"],
+    x_defs = {
+        "GitSHA": "{STABLE_GIT_COMMIT}",
+        "Release": "{STABLE_RELEASE_TAG}",
+        "buildTime": "{STABLE_BUILD_TIME}",
+    },
+)
+
+go_test(
+    name = "version_test",
+    size = "small",
+    srcs = ["version_test.go"],
+    embed = [":version"],
+)

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@buildifier_prebuilt//:rules.bzl", "buildifier")
+load("@gazelle//:def.bzl", "gazelle")
+
+# bazel run //:gazelle
+# gazelle:prefix github.com/filmil/infra-fuse
+# gazelle:exclude third_party/fuse
+gazelle(
+    name = "gazelle",
+)
+
+# bazel run //:buildifier
+buildifier(
+    name = "buildifier",
+)

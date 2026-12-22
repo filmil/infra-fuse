@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Consult the custom registry first so overlays can override BCR modules,
+# then fall back to the Bazel Central Registry. Using `common` ensures
+# `bazel mod`, `bazel query`, and `bazel fetch` agree with `bazel build`.
+common \
+  --registry=https://raw.githubusercontent.com/filmil/bazel-registry/main \
+  --registry=https://bcr.bazel.build
+
+# Never fall back to a host C/C++ compiler. All toolchains come from MODULE.bazel.
+build --action_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+
+# Release builds stamp git commit, build time, and release tag into -version.
+build:release --stamp
+build:release --workspace_status_command=tools/workspace_status.sh
+
+# Tests requiring live /dev/fuse or network are excluded from default runs.
+test --test_tag_filters=-requires-fuse,-requires-network
+
+# Load optional per-developer settings.
+try-import %workspace%/user.bazelrc

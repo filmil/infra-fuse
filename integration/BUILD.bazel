@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "version_consumer_test",
+    size = "small",
+    srcs = ["version_consumer_test.go"],
+    deps = ["@infra_fuse//pkg/version"],
+)
