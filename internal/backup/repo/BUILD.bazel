@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "repo",
+    srcs = ["repo.go"],
+    importpath = "github.com/filmil/infra-fuse/internal/backup/repo",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//internal/backup/config",
+    ],
+)
+
+go_test(
+    name = "repo_test",
+    size = "small",
+    srcs = ["repo_test.go"],
+    embed = [":repo"],
+    deps = [
+        "//internal/backup/config",
+    ],
+)
