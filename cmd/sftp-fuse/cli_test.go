@@ -156,3 +156,40 @@ func TestPreflightHostsRefusesStartWithoutSSHKey(t *testing.T) {
 		t.Fatalf("run() without valid SSH login = %d, want 1", code)
 	}
 }
+
+func TestAdoptedWorkerSkipsMountpointStat(t *testing.T) {
+	// An adopted child (-fuse_fd >= 0) must never stat the mountpoint before
+	// adopting /dev/fuse, because the supervisor already mounted it and calling
+	// os.Stat(mountpoint) would self-deadlock on FUSE_GETATTR.
+	cfgFile := filepath.Join(t.TempDir(), "sftp.toml")
+	if err := os.WriteFile(cfgFile, []byte("[hosts.eph2]\nhostname = \"127.0.0.1\"\nuser = \"alice\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nonexistentMP := filepath.Join(t.TempDir(), "not-a-real-dir-to-stat")
+	// Passing an invalid fuse_proto causes Adopt to fail cleanly AFTER
+	// bypassing validateMountpoint; if validateMountpoint ran it would fail
+	// earlier with a stat error on nonexistentMP.
+	var stderr bytes.Buffer
+	opts, err := parseCLI([]string{
+		"-supervise=false",
+		"-fuse_fd=999",
+		"-fuse_proto=badproto",
+		"-config", cfgFile,
+		nonexistentMP,
+	}, &stderr)
+	if err != nil {
+		t.Fatalf("parseCLI: %v", err)
+	}
+	if opts.fuseFD != 999 {
+		t.Fatalf("opts.fuseFD = %d, want 999", opts.fuseFD)
+	}
+	if code := run([]string{
+		"-supervise=false",
+		"-fuse_fd=999",
+		"-fuse_proto=badproto",
+		"-config", cfgFile,
+		nonexistentMP,
+	}); code != 1 {
+		t.Fatalf("run(adopted with bad proto) = %d, want 1", code)
+	}
+}
