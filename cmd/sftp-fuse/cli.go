@@ -11,12 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filmil/infra-fuse/pkg/logging"
 	"github.com/filmil/infra-fuse/third_party/fuse"
 )
 
 // cliOptions holds parsed command-line arguments for sftp-fuse.
 type cliOptions struct {
 	showVersion        bool
+	log                logging.Options
 	fuseDebug          bool
 	configPaths        []string
 	sshConfigPath      string
@@ -27,6 +29,7 @@ type cliOptions struct {
 	connectTimeout     time.Duration
 	keepalive          time.Duration
 	strictHostKey      string
+	skipLoginCheck     bool
 	mountOptsRaw       []string
 	mountpoint         string
 
@@ -49,6 +52,7 @@ func (m *multiStringFlag) Set(v string) error {
 
 func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	opts := &cliOptions{
+		log:         logging.DefaultOptions(),
 		supervise:   runtime.GOOS == "linux",
 		hangTimeout: time.Minute,
 		fuseFD:      -1,
@@ -63,6 +67,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	var mountOpts multiStringFlag
 
 	fs.BoolVar(&opts.showVersion, "version", false, "show version and exit")
+	logging.RegisterFlags(fs, &opts.log)
 	fs.BoolVar(&opts.fuseDebug, "d", false, "enable FUSE protocol debug logging")
 	fs.Var(&configFlags, "config", "TOML configuration file or directory path (repeatable or comma-separated; defaults to $XDG_CONFIG_HOME/infra-fuse/sftp/*.toml)")
 	fs.StringVar(&opts.sshConfigPath, "ssh_config", "", "OpenSSH config path (default: ~/.ssh/config)")
@@ -73,6 +78,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs.DurationVar(&opts.connectTimeout, "connect_timeout", 0, "override SSH dial and handshake timeout (e.g. 15s)")
 	fs.DurationVar(&opts.keepalive, "keepalive", 0, "override SSH keepalive probe interval (e.g. 15s)")
 	fs.StringVar(&opts.strictHostKey, "strict_host_key", "", "override host key policy: yes, accept-new, or no")
+	fs.BoolVar(&opts.skipLoginCheck, "skip_login_check", false, "skip initial SSH login verification before mounting")
 	fs.Var(&mountOpts, "o", "comma-separated FUSE mount options (allow_other, nonempty, ro, default_permissions)")
 
 	// Fortification flags.
@@ -91,6 +97,9 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	}
 
 	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if err := opts.log.Validate(); err != nil {
 		return nil, err
 	}
 	opts.mountOptsRaw = mountOpts

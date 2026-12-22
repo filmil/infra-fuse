@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/filmil/infra-fuse/internal/gdrive/config"
+	"github.com/filmil/infra-fuse/pkg/logging"
 	"github.com/filmil/infra-fuse/third_party/fuse"
 )
 
 // cliOptions holds parsed command-line arguments for gdrive-fuse.
 type cliOptions struct {
 	showVersion        bool
+	log                logging.Options
 	verbose            bool
 	debug              bool
 	fuseDebug          bool
@@ -64,6 +66,7 @@ func (m *multiStringFlag) Set(v string) error {
 
 func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	opts := &cliOptions{
+		log:         logging.DefaultOptions(),
 		xdgBaseDir:  true,
 		supervise:   runtime.GOOS == "linux",
 		hangTimeout: time.Minute,
@@ -76,8 +79,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 
 	var labelFlags multiStringFlag
 	fs.BoolVar(&opts.showVersion, "version", false, "show version and exit")
-	fs.BoolVar(&opts.verbose, "verbose", false, "enable verbose logging")
-	fs.BoolVar(&opts.debug, "debug", false, "enable debug mode (implies -verbose)")
+	logging.RegisterFlags(fs, &opts.log)
 	fs.BoolVar(&opts.fuseDebug, "d", false, "enable FUSE protocol debug logging")
 	fs.Var(&labelFlags, "label", "account label or email under $XDG_CONFIG_HOME/gdfuse/<label> or ~/.gdfuse/<label> (repeatable or comma-separated; omit to auto-discover)")
 	fs.StringVar(&opts.clientID, "id", "", "OAuth2 client ID")
@@ -92,7 +94,6 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs.StringVar(&opts.serviceAccountPath, "serviceaccountpath", "", "service account JSON credentials path")
 	fs.StringVar(&opts.serviceAccountUser, "serviceaccountuser", "", "Google Workspace user email to impersonate")
 	fs.StringVar(&opts.tokenHelper, "token_helper", "", "external command that prints a bearer access token or JSON token object to stdout")
-	fs.StringVar(&opts.logTo, "log_to", "", "log destination (stdout, -, stderr, or file path)")
 	fs.StringVar(&opts.scope, "scope", "", "custom Drive API OAuth2 scope")
 	fs.StringVar(&opts.redirectURI, "redirect_uri", "", "custom Drive API OAuth2 redirect URI")
 	fs.BoolVar(&opts.device, "device", false, "use OAuth2 for Devices flow")
@@ -126,9 +127,12 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
-	if opts.debug {
-		opts.verbose = true
+	if err := opts.log.Validate(); err != nil {
+		return nil, err
 	}
+	opts.debug = opts.log.Debug
+	opts.verbose = opts.log.Verbose || opts.log.Debug
+	opts.logTo = opts.log.LogTo
 	opts.mountOptsRaw = mountOpts
 
 	seen := make(map[string]bool)

@@ -17,6 +17,7 @@ go_library(
         "//internal/gdrive/driveapi",
         "//internal/gdrive/fs",
         "//pkg/journal",
+        "//pkg/logging",
         "//pkg/supervise",
         "//pkg/version",
         "//third_party/fuse",

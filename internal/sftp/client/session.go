@@ -313,14 +313,40 @@ func (m *SessionManager) ensureConnected(ctx context.Context, bypassBackoff bool
 	return sftpClient, nil
 }
 
+// VerifyLogin performs an initial SSH and SFTP login probe against the host,
+// verifying that authentication succeeds and the configured remote_path is
+// accessible, then closes the probe connection cleanly.
+func (m *SessionManager) VerifyLogin(ctx context.Context) error {
+	glog.V(1).Infof("sftp-fuse: verifying SSH login for %s (%s)", m.cfg.Name, m.cfg.Address())
+	sshClient, sftpClient, agConn, err := m.dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = sftpClient.Close()
+		_ = sshClient.Close()
+		if agConn != nil {
+			_ = agConn.Close()
+		}
+	}()
+	if m.cfg.RemotePath != "" && m.cfg.RemotePath != "." {
+		if _, err := sftpClient.Stat(m.cfg.RemotePath); err != nil {
+			return fmt.Errorf("sftp %s remote_path %q: %w", m.cfg.Name, m.cfg.RemotePath, err)
+		}
+	}
+	glog.Infof("sftp-fuse: verified SSH login for %s (%s)", m.cfg.Name, m.cfg.Address())
+	return nil
+}
+
 func (m *SessionManager) dial(ctx context.Context) (*ssh.Client, *sftp.Client, net.Conn, error) {
-	authMethods, agConn := m.buildAuthMethods()
+	authMethods, agConn, authDiag := m.buildAuthMethods()
 	if len(authMethods) == 0 {
 		if agConn != nil {
 			_ = agConn.Close()
 		}
-		return nil, nil, nil, fmt.Errorf("sftp %s: no SSH authentication methods available (set SSH_AUTH_SOCK or identity_files)", m.cfg.Name)
+		return nil, nil, nil, fmt.Errorf("sftp %s: no SSH authentication methods available (%s)", m.cfg.Name, authDiag)
 	}
+	glog.V(1).Infof("sftp-fuse: dialing %s (%s) with %s", m.cfg.Name, m.cfg.Address(), authDiag)
 
 	hostKeyCB, err := m.buildHostKeyCallback()
 	if err != nil {
@@ -348,7 +374,8 @@ func (m *SessionManager) dial(ctx context.Context) (*ssh.Client, *sftp.Client, n
 		return nil, nil, nil, fmt.Errorf("sftp %s dial %s: %w", m.cfg.Name, addr, err)
 	}
 
-	// Enforce a hard deadline for the SSH handshake so dead links cannot hang.
+	// Enforce a hard deadline across both SSH handshake and SFTP subsystem open
+	// so dead links or stalled servers cannot hang login or reads.
 	_ = rawConn.SetDeadline(time.Now().Add(timeout))
 	c, chans, reqs, err := ssh.NewClientConn(rawConn, addr, sshCfg)
 	if err != nil {
@@ -358,7 +385,6 @@ func (m *SessionManager) dial(ctx context.Context) (*ssh.Client, *sftp.Client, n
 		}
 		return nil, nil, nil, fmt.Errorf("sftp %s ssh handshake %s: %w", m.cfg.Name, addr, err)
 	}
-	_ = rawConn.SetDeadline(time.Time{})
 
 	sshClient := ssh.NewClient(c, chans, reqs)
 	sftpClient, err := sftp.NewClient(sshClient)
@@ -369,38 +395,63 @@ func (m *SessionManager) dial(ctx context.Context) (*ssh.Client, *sftp.Client, n
 		}
 		return nil, nil, nil, fmt.Errorf("sftp %s subsystem %s: %w", m.cfg.Name, addr, err)
 	}
+	_ = rawConn.SetDeadline(time.Time{})
 	return sshClient, sftpClient, agConn, nil
 }
 
-func (m *SessionManager) buildAuthMethods() ([]ssh.AuthMethod, net.Conn) {
+func (m *SessionManager) buildAuthMethods() ([]ssh.AuthMethod, net.Conn, string) {
 	var methods []ssh.AuthMethod
 	var agConn net.Conn
+	var diag []string
 
 	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
-		if conn, err := net.Dial("unix", sock); err == nil {
-			agConn = conn
+		conn, err := net.DialTimeout("unix", sock, 2*time.Second)
+		if err != nil {
+			diag = append(diag, fmt.Sprintf("agent(%s): %v", sock, err))
+		} else {
 			ag := agent.NewClient(conn)
-			methods = append(methods, ssh.PublicKeysCallback(ag.Signers))
+			signers, serr := ag.Signers()
+			if serr != nil {
+				_ = conn.Close()
+				diag = append(diag, fmt.Sprintf("agent(%s): %v", sock, serr))
+			} else if len(signers) == 0 {
+				_ = conn.Close()
+				diag = append(diag, fmt.Sprintf("agent(%s): 0 keys loaded", sock))
+			} else {
+				agConn = conn
+				methods = append(methods, ssh.PublicKeysCallback(ag.Signers))
+				diag = append(diag, fmt.Sprintf("agent(%d keys)", len(signers)))
+			}
 		}
+	} else {
+		diag = append(diag, "SSH_AUTH_SOCK unset")
 	}
 
 	var signers []ssh.Signer
+	var keyErrors []string
 	for _, keyPath := range m.cfg.IdentityFiles {
 		data, err := os.ReadFile(keyPath)
 		if err != nil {
+			keyErrors = append(keyErrors, fmt.Sprintf("%s: %v", keyPath, err))
 			continue
 		}
 		signer, err := ssh.ParsePrivateKey(data)
 		if err != nil {
 			glog.V(1).Infof("sftp-fuse: skipping key %s: %v", keyPath, err)
+			keyErrors = append(keyErrors, fmt.Sprintf("%s: %v", keyPath, err))
 			continue
 		}
 		signers = append(signers, signer)
 	}
 	if len(signers) > 0 {
 		methods = append(methods, ssh.PublicKeys(signers...))
+		diag = append(diag, fmt.Sprintf("%d identity file(s)", len(signers)))
+	} else if len(keyErrors) > 0 {
+		diag = append(diag, fmt.Sprintf("no usable identity_files (%s)", strings.Join(keyErrors, "; ")))
+	} else {
+		diag = append(diag, "no identity_files configured")
 	}
-	return methods, agConn
+	return methods, agConn, strings.Join(diag, ", ")
 }
 
 func (m *SessionManager) buildHostKeyCallback() (ssh.HostKeyCallback, error) {

@@ -29,6 +29,7 @@ import (
 	"github.com/filmil/infra-fuse/internal/gdrive/driveapi"
 	gdrivefs "github.com/filmil/infra-fuse/internal/gdrive/fs"
 	"github.com/filmil/infra-fuse/pkg/journal"
+	"github.com/filmil/infra-fuse/pkg/logging"
 	"github.com/filmil/infra-fuse/pkg/supervise"
 	"github.com/filmil/infra-fuse/pkg/version"
 	"github.com/filmil/infra-fuse/third_party/fuse"
@@ -69,6 +70,10 @@ func run(args []string) int {
 	// Short-lived probe subprocess spawned by the supervisor.
 	if supervise.HandleProbe(opts.fuseProbe) {
 		return 0
+	}
+	if err := logging.Configure(opts.log); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", gdrivefs.DaemonName, err)
+		return 2
 	}
 
 	mountOpts, forceRO := buildMountOptions(opts)
