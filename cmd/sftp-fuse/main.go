@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Command sftp-fuse mounts one or more SSH/SFTP hosts under a single FUSE
+// mount point with automatic reconnection and fortified mount supervision.
+//
+// Exit statuses:
+//   - 0: clean exit (version printed, or unmount/signal shutdown)
+//   - 1: runtime, configuration, or mount error
+//   - 2: invalid CLI arguments or missing mountpoint
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+
+	sftpclient "github.com/filmil/infra-fuse/internal/sftp/client"
+	sftpconfig "github.com/filmil/infra-fuse/internal/sftp/config"
+	sftpfs "github.com/filmil/infra-fuse/internal/sftp/fs"
+	"github.com/filmil/infra-fuse/pkg/journal"
+	"github.com/filmil/infra-fuse/pkg/supervise"
+	"github.com/filmil/infra-fuse/pkg/version"
+	"github.com/filmil/infra-fuse/third_party/fuse"
+	"github.com/golang/glog"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	defer glog.Flush()
+
+	opts, err := parseCLI(args, os.Stderr)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		glog.Errorf("%s: %v", sftpfs.DaemonName, err)
+		return 2
+	}
+	if opts.showVersion {
+		fmt.Print(version.String(sftpfs.DaemonName))
+		return 0
+	}
+	if supervise.HandleProbe(opts.fuseProbe) {
+		return 0
+	}
+	if opts.mountpoint == "" {
+		glog.Errorf("%s: missing mountpoint argument (use -h for usage)", sftpfs.DaemonName)
+		return 2
+	}
+
+	mountpoint, err := filepath.Abs(opts.mountpoint)
+	if err != nil {
+		glog.Errorf("%s: resolving mountpoint %s: %v", sftpfs.DaemonName, opts.mountpoint, err)
+		return 1
+	}
+	if err := validateMountpoint(mountpoint); err != nil {
+		glog.Errorf("%s: %v", sftpfs.DaemonName, err)
+		return 1
+	}
+
+	mountOpts, forceRO := buildMountOptions(opts)
+	hosts, code := loadHostConfigs(opts, forceRO)
+	if code != 0 {
+		return code
+	}
+
+	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
+
+	// Supervisor mode owns /dev/fuse + memfd journal and recycles the worker
+	// on crashes or hang-timeout stalls without breaking the mountpoint.
+	if opts.supervise && opts.fuseFD < 0 {
+		childArgs := supervise.ArgsWithout(args, "supervise")
+		return supervise.Run(ctx, supervise.Config{
+			DaemonName:   sftpfs.DaemonName,
+			Mountpoint:   mountpoint,
+			MountOptions: mountOpts,
+			HangTimeout:  opts.hangTimeout,
+			ChildArgs:    childArgs,
+		})
+	}
+
+	if opts.fuseDebug {
+		fuse.Debug = func(msg any) {
+			glog.V(1).Infof("fuse: %v", msg)
+		}
+	}
+
+	adopted := opts.fuseFD >= 0
+	hostMounts := make([]sftpfs.HostMount, 0, len(hosts))
+	managers := make([]*sftpclient.SessionManager, 0, len(hosts))
+	defer func() {
+		for _, sm := range managers {
+			_ = sm.Close()
+		}
+	}()
+
+	for _, h := range hosts {
+		sm := sftpclient.NewSessionManager(h)
+		managers = append(managers, sm)
+		hostMounts = append(hostMounts, sftpfs.HostMount{
+			Name:   h.Name,
+			Config: h,
+			Client: sm,
+		})
+	}
+
+	var (
+		conn     *fuse.Conn
+		j        *journal.Journal
+		restored *journal.State
+	)
+	if adopted {
+		conn, err = supervise.Adopt(opts.fuseFD, opts.fuseProto)
+		if err != nil {
+			glog.Errorf("%s: adopting /dev/fuse descriptor: %v", sftpfs.DaemonName, err)
+			return 1
+		}
+		if opts.journalFD >= 0 {
+			jfile := os.NewFile(uintptr(opts.journalFD), "journal")
+			jOpen, st, jerr := journal.Open(jfile)
+			if jerr != nil {
+				glog.Errorf("%s: opening journal: %v; continuing without table recovery", sftpfs.DaemonName, jerr)
+			} else {
+				j = jOpen
+				if len(st.Nodes) > 0 {
+					restored = &st
+				}
+			}
+		}
+	} else {
+		conn, err = fuse.Mount(mountpoint, mountOpts...)
+		if err != nil {
+			glog.Errorf("%s: mounting %s: %v", sftpfs.DaemonName, mountpoint, err)
+			return 1
+		}
+		<-conn.Ready
+		if err := conn.MountError; err != nil {
+			glog.Errorf("%s: mount error on %s: %v", sftpfs.DaemonName, mountpoint, err)
+			_ = conn.Close()
+			return 1
+		}
+	}
+	defer conn.Close()
+
+	for _, sm := range managers {
+		sm.Start(ctx)
+	}
+
+	ffs := sftpfs.NewMultiFuseFS(sftpfs.MultiOptions{
+		Mountpoint:      mountpoint,
+		FuseControlPath: supervise.ConnectionPath(mountpoint),
+		Hosts:           hostMounts,
+		Supervised:      adopted,
+		HangTimeout:     opts.hangTimeout,
+	})
+	serveDone, err := ffs.Serve(conn, j, restored, adopted)
+	if err != nil {
+		glog.Errorf("%s: starting FUSE server: %v", sftpfs.DaemonName, err)
+		return 1
+	}
+
+	select {
+	case err := <-serveDone:
+		if err != nil {
+			glog.Errorf("%s: FUSE server stopped with error: %v", sftpfs.DaemonName, err)
+			return 1
+		}
+		return 0
+	case <-ctx.Done():
+		glog.Infof("%s: signal received; shutting down", sftpfs.DaemonName)
+		if !adopted {
+			_ = fuse.Unmount(mountpoint)
+		}
+		return 0
+	}
+}
+
+func loadHostConfigs(opts *cliOptions, forceRO bool) ([]*sftpconfig.HostConfig, int) {
+	cfgPath := opts.configPath
+	if cfgPath == "" {
+		cfgPath = sftpconfig.DefaultConfigPath()
+	}
+	var (
+		cfg *sftpconfig.Config
+		err error
+	)
+	if opts.configPath != "" {
+		cfg, err = sftpconfig.Load(cfgPath)
+	} else {
+		cfg, _, err = sftpconfig.LoadOrDefault(cfgPath)
+	}
+	if err != nil {
+		glog.Errorf("%s: loading config %s: %v", sftpfs.DaemonName, cfgPath, err)
+		return nil, 1
+	}
+
+	if opts.sshConfigPath != "" {
+		cfg.SSHConfigPath = opts.sshConfigPath
+	}
+	if opts.attrTTL > 0 {
+		cfg.AttrCacheTTL = sftpconfig.Duration{Duration: opts.attrTTL}
+	}
+	if opts.dirTTL > 0 {
+		cfg.DirCacheTTL = sftpconfig.Duration{Duration: opts.dirTTL}
+	}
+	if opts.connectTimeout > 0 {
+		cfg.ConnectTimeout = sftpconfig.Duration{Duration: opts.connectTimeout}
+	}
+	if opts.keepalive > 0 {
+		cfg.KeepaliveInterval = sftpconfig.Duration{Duration: opts.keepalive}
+	}
+	if opts.strictHostKey != "" {
+		cfg.StrictHostKeyChecking = opts.strictHostKey
+	}
+	if forceRO {
+		cfg.ReadOnly = true
+	}
+	if err := cfg.Validate(); err != nil {
+		glog.Errorf("%s: invalid configuration: %v", sftpfs.DaemonName, err)
+		return nil, 2
+	}
+
+	sshCfg, err := sftpconfig.LoadSSHConfig(cfg.SSHConfigPath)
+	if err != nil {
+		glog.Errorf("%s: loading SSH config %s: %v", sftpfs.DaemonName, cfg.SSHConfigPath, err)
+		return nil, 1
+	}
+
+	hosts, err := sftpconfig.ResolveHosts(cfg, opts.hosts, sshCfg)
+	if err != nil {
+		glog.Errorf("%s: resolving hosts: %v", sftpfs.DaemonName, err)
+		return nil, 2
+	}
+	if len(hosts) == 0 {
+		glog.Errorf("%s: no hosts configured (pass -host NAME or define hosts in %s)", sftpfs.DaemonName, cfgPath)
+		return nil, 2
+	}
+	if opts.remotePath != "" {
+		for _, h := range hosts {
+			h.RemotePath = opts.remotePath
+		}
+	}
+	return hosts, 0
+}

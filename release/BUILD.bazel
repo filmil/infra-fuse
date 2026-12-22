@@ -16,3 +16,12 @@ pkg_zip(
     package_variables = ":name_part_from_command_line",
     visibility = ["//visibility:public"],
 )
+
+pkg_zip(
+    name = "sftp-fuse-zip",
+    srcs = ["//cmd/sftp-fuse"],
+    package_dir = "sftp-fuse",
+    package_file_name = "sftp-fuse-{name_part}.zip",
+    package_variables = ":name_part_from_command_line",
+    visibility = ["//visibility:public"],
+)

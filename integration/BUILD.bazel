@@ -14,6 +14,20 @@ sh_test(
     name = "gdrive_fuse_version_test",
     size = "small",
     srcs = ["version_test.sh"],
-    args = ["$(rootpath @infra_fuse//cmd/gdrive-fuse)"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/gdrive-fuse)",
+        "gdrive-fuse",
+    ],
     data = ["@infra_fuse//cmd/gdrive-fuse"],
+)
+
+sh_test(
+    name = "sftp_fuse_version_test",
+    size = "small",
+    srcs = ["version_test.sh"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/sftp-fuse)",
+        "sftp-fuse",
+    ],
+    data = ["@infra_fuse//cmd/sftp-fuse"],
 )
