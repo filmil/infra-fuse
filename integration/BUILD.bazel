@@ -1,10 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("@rules_go//go:def.bzl", "go_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 go_test(
     name = "version_consumer_test",
     size = "small",
     srcs = ["version_consumer_test.go"],
     deps = ["@infra_fuse//pkg/version"],
+)
+
+sh_test(
+    name = "gdrive_fuse_version_test",
+    size = "small",
+    srcs = ["version_test.sh"],
+    args = ["$(rootpath @infra_fuse//cmd/gdrive-fuse)"],
+    data = ["@infra_fuse//cmd/gdrive-fuse"],
 )

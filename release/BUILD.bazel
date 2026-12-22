@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
+load("//build:my_package_name.bzl", "name_part_from_command_line")
+
+name_part_from_command_line(
+    name = "name_part_from_command_line",
+    build_setting_default = "@set_me@",
+)
+
+pkg_zip(
+    name = "gdrive-fuse-zip",
+    srcs = ["//cmd/gdrive-fuse"],
+    package_dir = "gdrive-fuse",
+    package_file_name = "gdrive-fuse-{name_part}.zip",
+    package_variables = ":name_part_from_command_line",
+    visibility = ["//visibility:public"],
+)
