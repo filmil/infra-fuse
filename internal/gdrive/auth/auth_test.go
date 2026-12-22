@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -221,5 +222,43 @@ func TestGAEProxyInitialAuthFlow(t *testing.T) {
 	}
 	if reloaded.RefreshToken != "gae-new-refresh" || reloaded.LastAccessToken != "gae-new-access" {
 		t.Fatalf("persisted GAE state mismatch: %+v", reloaded)
+	}
+}
+
+func TestTokenHelperAuthAndServiceAccountRetained(t *testing.T) {
+	dir := t.TempDir()
+	helperPath := filepath.Join(dir, "print-token.sh")
+	if err := os.WriteFile(helperPath, []byte("#!/bin/sh\nprintf 'helper-token-%s\\n' \"$INFRA_FUSE_ACCOUNT\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default(false)
+	cfg.TokenHelper = helperPath
+	cfg.TokenHelperTimeoutSec = 10
+	cfg.TokenHelperTTLSec = 600
+
+	mgr := NewManager(Options{
+		Config:       cfg,
+		AccountLabel: "work@example.com",
+	})
+	ts, err := mgr.EnsureAuthorized(context.Background())
+	if err != nil {
+		t.Fatalf("EnsureAuthorized(token_helper): %v", err)
+	}
+	tok, err := ts.Token()
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	if tok.AccessToken != "helper-token-work@example.com" {
+		t.Fatalf("AccessToken = %q, want helper-token-work@example.com", tok.AccessToken)
+	}
+
+	// Verify service account path still routes to service account auth when TokenHelper is unset.
+	saCfg := config.Default(false)
+	saCfg.ServiceAccountCredentialsPath = filepath.Join(dir, "nonexistent-sa.json")
+	saMgr := NewManager(Options{Config: saCfg})
+	_, err = saMgr.EnsureAuthorized(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "service account credentials") {
+		t.Fatalf("expected service account credential error, got: %v", err)
 	}
 }

@@ -43,6 +43,7 @@ var groupedTables = []groupDef{
 		"client_id", "client_secret", "verification_code", "scope",
 		"redirect_uri", "oauth2_loopback", "oauth2_loopback_port",
 		"service_account_credentials_path", "service_account_user_to_impersonate",
+		"token_helper", "token_helper_timeout_sec", "token_helper_ttl_sec",
 	}},
 	{"mount", []string{
 		"metadata_cache_time", "read_only", "umask", "root_folder",
@@ -121,6 +122,7 @@ func init() {
 		"metadata_cache_lru_entries":            true,
 		"async_upload_threads": true, "async_upload_queue_max_length": true,
 		"oauth2_loopback_port": true,
+		"token_helper_timeout_sec": true, "token_helper_ttl_sec": true,
 	}
 }
 
@@ -448,6 +450,9 @@ func toStringMap(c *Config) map[string]string {
 		"debug_buffers":                         strconv.FormatBool(c.DebugBuffers),
 		"service_account_credentials_path":      c.ServiceAccountCredentialsPath,
 		"service_account_user_to_impersonate":   c.ServiceAccountUserToImpersonate,
+		"token_helper":                          c.TokenHelper,
+		"token_helper_timeout_sec":              strconv.Itoa(c.TokenHelperTimeoutSec),
+		"token_helper_ttl_sec":                  strconv.Itoa(c.TokenHelperTTLSec),
 		"scope":                                 c.Scope,
 		"redirect_uri":                          c.RedirectURI,
 		"desktop_entry_as_html":                 strconv.FormatBool(c.DesktopEntryAsHTML),
@@ -569,6 +574,9 @@ func fromStringMap(m map[string]string) (*Config, error) {
 	getBool("debug_buffers", &c.DebugBuffers)
 	getStr("service_account_credentials_path", &c.ServiceAccountCredentialsPath)
 	getStr("service_account_user_to_impersonate", &c.ServiceAccountUserToImpersonate)
+	getStr("token_helper", &c.TokenHelper)
+	getInt("token_helper_timeout_sec", &c.TokenHelperTimeoutSec)
+	getInt("token_helper_ttl_sec", &c.TokenHelperTTLSec)
 	getStr("scope", &c.Scope)
 	getStr("redirect_uri", &c.RedirectURI)
 	getBool("desktop_entry_as_html", &c.DesktopEntryAsHTML)

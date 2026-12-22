@@ -68,6 +68,7 @@ Mounting `gdrive-fuse` at `~/g` exposes:
 - Reads and writes `google-drive-ocamlfuse` 0.9.x TOML v1 configuration files (`config_version = 1` with `[auth]`, `[mount]`, `[docs]`, `[cache]`, `[io]`, `[network]`, `[async]`, and `[logging]` sections).
 - Reads legacy `key=value` config files and migrates them safely with a `.bak` backup.
 - Supports all `google-drive-ocamlfuse` authentication methods: desktop OAuth2 loopback authorization, `-headless`, `-device`, Google service accounts (`-serviceaccountpath`, `-serviceaccountuser`), and the GAE proxy authorization and token refresh flow.
+- Supports a generic external token helper command via `[auth] token_helper` or `-token_helper` (for example `gcloud auth print-access-token`), reading either a plain-text bearer token or a JSON token object from stdout while passing `INFRA_FUSE_ACCOUNT` in the environment.
 
 ### Multi-tier caching
 

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/filmil/infra-fuse/internal/gdrive/config"
+	"github.com/filmil/infra-fuse/pkg/tokenhelper"
 	"github.com/golang/glog"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -50,6 +51,9 @@ type Options struct {
 	State *config.State
 	// StatePath is the file path where refreshed tokens are atomically saved.
 	StatePath string
+	// AccountLabel identifies the account passed to external token helpers via
+	// the INFRA_FUSE_ACCOUNT environment variable.
+	AccountLabel string
 	// Headless prints the authorization URL and reads the code from Stdin.
 	Headless bool
 	// Device enables the OAuth2 device authorization grant flow.
@@ -117,7 +121,12 @@ func (m *Manager) EnsureAuthorized(ctx context.Context) (oauth2.TokenSource, err
 		return nil, errors.New("auth: nil config")
 	}
 
-	// 1. Service Account JWT credentials.
+	// 1. Generic external token helper command.
+	if strings.TrimSpace(cfg.TokenHelper) != "" {
+		return m.tokenHelperSource()
+	}
+
+	// 2. Service Account JWT credentials (retained alongside token helper).
 	if cfg.ServiceAccountCredentialsPath != "" {
 		return m.serviceAccountTokenSource(ctx)
 	}
@@ -264,6 +273,27 @@ func (m *Manager) oauth2Config() *oauth2.Config {
 		RedirectURL:  redirectURI,
 		Scopes:       []string{m.EffectiveScope()},
 	}
+}
+
+func (m *Manager) tokenHelperSource() (oauth2.TokenSource, error) {
+	cfg := m.opts.Config
+	var env []string
+	if m.opts.AccountLabel != "" {
+		env = append(env, "INFRA_FUSE_ACCOUNT="+m.opts.AccountLabel)
+	}
+	src, err := tokenhelper.New(tokenhelper.Options{
+		Command: cfg.TokenHelper,
+		Timeout: time.Duration(cfg.TokenHelperTimeoutSec) * time.Second,
+		TTL:     time.Duration(cfg.TokenHelperTTLSec) * time.Second,
+		Env:     env,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auth: configuring token helper: %w", err)
+	}
+	if _, err := src.Token(); err != nil {
+		return nil, fmt.Errorf("auth: verifying token helper: %w", err)
+	}
+	return src, nil
 }
 
 func (m *Manager) serviceAccountTokenSource(ctx context.Context) (oauth2.TokenSource, error) {

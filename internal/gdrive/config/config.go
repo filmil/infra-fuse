@@ -162,6 +162,14 @@ type Config struct {
 	ServiceAccountCredentialsPath string
 	// ServiceAccountUserToImpersonate names a Google Workspace user to impersonate.
 	ServiceAccountUserToImpersonate string
+	// TokenHelper is an external command that prints a bearer access token or
+	// JSON token object to stdout (for example "gcloud auth print-access-token").
+	TokenHelper string
+	// TokenHelperTimeoutSec bounds execution time in seconds for TokenHelper. Default 30.
+	TokenHelperTimeoutSec int
+	// TokenHelperTTLSec sets the cache lifetime in seconds for plain-text tokens
+	// returned by TokenHelper. Default 3000 (50 minutes).
+	TokenHelperTTLSec int
 	// Scope overrides the OAuth2 scope requested from Google Drive.
 	Scope string
 	// RedirectURI overrides the OAuth2 redirect URI.
@@ -228,6 +236,8 @@ func Default(debug bool) *Config {
 		AsyncUploadThreads:                10,
 		OAuth2Loopback:                    true,
 		OAuth2LoopbackPort:                8080,
+		TokenHelperTimeoutSec:             30,
+		TokenHelperTTLSec:                 3000,
 	}
 }
 
@@ -258,6 +268,12 @@ func (c *Config) Validate() error {
 	}
 	if c.MetadataCacheLRUEntries < 0 {
 		return errors.New("metadata_cache_lru_entries should be >= 0")
+	}
+	if c.TokenHelperTimeoutSec < 0 {
+		return errors.New("token_helper_timeout_sec should be >= 0")
+	}
+	if c.TokenHelperTTLSec < 0 {
+		return errors.New("token_helper_ttl_sec should be >= 0")
 	}
 	return nil
 }

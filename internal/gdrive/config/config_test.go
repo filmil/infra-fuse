@@ -253,3 +253,32 @@ func TestMetadataCacheBackendConfigRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("expected Validate error for negative metadata_cache_lru_entries")
 	}
 }
+
+func TestTokenHelperConfigRoundTripAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config")
+	cfg := Default(false)
+	cfg.TokenHelper = "gcloud auth print-access-token"
+	cfg.TokenHelperTimeoutSec = 15
+	cfg.TokenHelperTTLSec = 1800
+
+	if err := Save(cfgPath, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	loaded, state, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if state != LoadStateLoaded {
+		t.Fatalf("LoadState = %v, want LoadStateLoaded", state)
+	}
+	if loaded.TokenHelper != cfg.TokenHelper || loaded.TokenHelperTimeoutSec != 15 || loaded.TokenHelperTTLSec != 1800 {
+		t.Fatalf("loaded token helper = (%q, %d, %d)", loaded.TokenHelper, loaded.TokenHelperTimeoutSec, loaded.TokenHelperTTLSec)
+	}
+
+	bad := Default(false)
+	bad.TokenHelperTimeoutSec = -1
+	if err := bad.Validate(); err == nil {
+		t.Fatalf("expected validation error for negative token_helper_timeout_sec")
+	}
+}
