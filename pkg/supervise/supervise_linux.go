@@ -243,6 +243,17 @@ func unmount(name, mountpoint string) {
 	}
 }
 
+// ConnectionPath returns the kernel fusectl control directory path (for
+// example "/sys/fs/fuse/connections/42") for mountpoint, or "" if unavailable.
+// It reads /proc/self/mountinfo and never stats mountpoint directly.
+func ConnectionPath(mountpoint string) string {
+	id, err := connectionID(mountpoint)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(fuseConnections, id)
+}
+
 func connectionID(mountpoint string) (string, error) {
 	data, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
