@@ -226,10 +226,11 @@ func run(args []string) int {
 		eng.StartBackgroundServices(ctx)
 	}
 	ffs := gdrivefs.NewMultiFuseFS(gdrivefs.MultiOptions{
-		Mountpoint:  mountpoint,
-		Accounts:    accountMounts,
-		Supervised:  adopted,
-		HangTimeout: opts.hangTimeout,
+		Mountpoint:      mountpoint,
+		FuseControlPath: supervise.ConnectionPath(mountpoint),
+		Accounts:        accountMounts,
+		Supervised:      adopted,
+		HangTimeout:     opts.hangTimeout,
 	})
 	serveDone, err := ffs.Serve(conn, j, restored, adopted)
 	if err != nil {

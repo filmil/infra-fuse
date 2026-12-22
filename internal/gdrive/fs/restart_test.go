@@ -224,9 +224,10 @@ func TestMultiAccountRootStatusAndCrashRestart(t *testing.T) {
 		})
 
 		ffs := NewMultiFuseFS(MultiOptions{
-			Mountpoint:  "/mnt/g",
-			Supervised:  adopted,
-			HangTimeout: time.Minute,
+			Mountpoint:      "/mnt/g",
+			FuseControlPath: "/sys/fs/fuse/connections/42",
+			Supervised:      adopted,
+			HangTimeout:     time.Minute,
 			Accounts: []AccountMount{
 				{Label: "filmil@gmail.com", Engine: eng1, ConfigPath: "/home/filmil/.gdfuse/filmil@gmail.com/config", CacheDir: cacheDir1},
 				{Label: "work@example.com", Engine: eng2, ConfigPath: "/home/filmil/.gdfuse/work@example.com/config", CacheDir: cacheDir2},
@@ -295,7 +296,9 @@ func TestMultiAccountRootStatusAndCrashRestart(t *testing.T) {
 		t.Fatalf("lookup .status failed: errno=%d", errno)
 	}
 	daemonStatus := kernel1.readSmallFile(statusDirID, "daemon")
-	if !strings.Contains(daemonStatus, "daemon=gdrive-fuse") || !strings.Contains(daemonStatus, "accounts_count=2") {
+	if !strings.Contains(daemonStatus, "daemon=gdrive-fuse") ||
+		!strings.Contains(daemonStatus, "accounts_count=2") ||
+		!strings.Contains(daemonStatus, "fuse_control_path=/sys/fs/fuse/connections/42") {
 		t.Errorf("unexpected .status/daemon:\n%s", daemonStatus)
 	}
 	accountsStatus := kernel1.readSmallFile(statusDirID, "accounts")

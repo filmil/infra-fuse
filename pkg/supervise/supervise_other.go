@@ -16,3 +16,9 @@ func Run(_ context.Context, cfg Config) int {
 	glog.Errorf("%s: -supervise is supported only on Linux", cfg.DaemonName)
 	return 2
 }
+
+// ConnectionPath returns "" on non-Linux platforms where /sys/fs/fuse/connections
+// does not exist.
+func ConnectionPath(_ string) string {
+	return ""
+}
