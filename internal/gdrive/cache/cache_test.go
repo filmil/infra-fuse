@@ -6,8 +6,10 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -233,5 +235,325 @@ func TestXattrsAndExportLinksSerialization(t *testing.T) {
 	decLinks := ParseExportLinks(encLinks)
 	if decLinks["application/pdf"] != links["application/pdf"] {
 		t.Fatalf("export links round-trip failed: %q -> %+v", encLinks, decLinks)
+	}
+}
+
+func TestIncrementalFlushOnlyWritesChangedRows(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(Options{CacheDir: dir, InMemory: true, FlushIntervalSec: 300})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	if err := st.InsertMetadata(Metadata{DisplayName: "User", StartPageToken: "tok-1"}); err != nil {
+		t.Fatalf("InsertMetadata: %v", err)
+	}
+	const total = 200
+	var ids []int64
+	for i := 0; i < total; i++ {
+		ins, err := st.InsertResource(&Resource{
+			RemoteID:   fmt.Sprintf("rid-%d", i),
+			Name:       fmt.Sprintf("file-%d.txt", i),
+			MimeType:   "text/plain",
+			Size:       int64(i),
+			HasSize:    true,
+			ParentPath: "/",
+			Path:       fmt.Sprintf("/file-%d.txt", i),
+			State:      StateSynchronized,
+			LastUpdate: float64(i),
+		})
+		if err != nil {
+			t.Fatalf("InsertResource(%d): %v", i, err)
+		}
+		ids = append(ids, ins.ID)
+	}
+	u1, err := st.EnqueueUpload(ids[0], 10)
+	if err != nil {
+		t.Fatalf("EnqueueUpload(1): %v", err)
+	}
+	if _, err := st.EnqueueUpload(ids[1], 11); err != nil {
+		t.Fatalf("EnqueueUpload(2): %v", err)
+	}
+
+	if err := st.Flush(); err != nil {
+		t.Fatalf("initial Flush: %v", err)
+	}
+	got := st.flushSnapshotStats()
+	if got.txCount != 1 || got.upsertedResources != total || got.deletedResources != 0 || !got.flushedMetadata || got.upsertedUploads != 2 || got.deletedUploads != 0 {
+		t.Fatalf("initial flush stats = %+v", got)
+	}
+
+	// Clean Flush must not run a SQLite transaction.
+	if err := st.Flush(); err != nil {
+		t.Fatalf("clean Flush: %v", err)
+	}
+	if got2 := st.flushSnapshotStats(); got2.txCount != 1 {
+		t.Fatalf("clean Flush incremented txCount: %+v", got2)
+	}
+
+	// Single resource state update must upsert only that 1 row.
+	if err := st.UpdateResourceState(ids[5], StateToDownload); err != nil {
+		t.Fatalf("UpdateResourceState: %v", err)
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatalf("single update Flush: %v", err)
+	}
+	got = st.flushSnapshotStats()
+	if got.txCount != 2 || got.upsertedResources != 1 || got.deletedResources != 0 || got.flushedMetadata || got.upsertedUploads != 0 || got.deletedUploads != 0 {
+		t.Fatalf("single update flush stats = %+v", got)
+	}
+
+	// Single resource delete must delete only that 1 row.
+	if err := st.DeleteResource(ids[6]); err != nil {
+		t.Fatalf("DeleteResource: %v", err)
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatalf("single delete Flush: %v", err)
+	}
+	got = st.flushSnapshotStats()
+	if got.txCount != 3 || got.upsertedResources != 0 || got.deletedResources != 1 {
+		t.Fatalf("single delete flush stats = %+v", got)
+	}
+
+	// Replacing a path with a new resource ID must delete the old ID and upsert the new one.
+	if _, err := st.InsertResource(&Resource{
+		RemoteID:   "rid-replaced",
+		Name:       "file-7.txt",
+		MimeType:   "text/plain",
+		Size:       999,
+		HasSize:    true,
+		ParentPath: "/",
+		Path:       "/file-7.txt",
+		State:      StateSynchronized,
+		LastUpdate: 500,
+	}); err != nil {
+		t.Fatalf("InsertResource(replace): %v", err)
+	}
+	if err := st.Flush(); err != nil {
+		t.Fatalf("path replace Flush: %v", err)
+	}
+	got = st.flushSnapshotStats()
+	if got.upsertedResources != 1 || got.deletedResources != 1 {
+		t.Fatalf("path replace flush stats = %+v", got)
+	}
+
+	// Deleting an upload entry must only touch upload_queue.
+	st.DeleteUploadEntry(u1.ID)
+	if err := st.Flush(); err != nil {
+		t.Fatalf("upload delete Flush: %v", err)
+	}
+	got = st.flushSnapshotStats()
+	if got.upsertedResources != 0 || got.deletedResources != 0 || got.upsertedUploads != 0 || got.deletedUploads != 1 {
+		t.Fatalf("upload delete flush stats = %+v", got)
+	}
+
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	// Reopen from SQLite and verify exact incremental state persisted.
+	st2, err := Open(Options{CacheDir: dir, InMemory: true})
+	if err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+	defer st2.Close()
+
+	if st2.ResourceCount() != total-1 {
+		t.Fatalf("reopened ResourceCount = %d, want %d", st2.ResourceCount(), total-1)
+	}
+	if r := st2.SelectByPath("/file-5.txt", false); r == nil || r.State != StateToDownload {
+		t.Fatalf("reopened /file-5.txt = %+v, want StateToDownload", r)
+	}
+	if r := st2.SelectByPath("/file-6.txt", false); r != nil {
+		t.Fatalf("reopened /file-6.txt = %+v, want nil", r)
+	}
+	if r := st2.SelectByPath("/file-7.txt", false); r == nil || r.RemoteID != "rid-replaced" || r.Size != 999 {
+		t.Fatalf("reopened /file-7.txt = %+v, want rid-replaced size=999", r)
+	}
+	if st2.UploadQueueLength() != 1 {
+		t.Fatalf("reopened UploadQueueLength = %d, want 1", st2.UploadQueueLength())
+	}
+
+	// Verify Clear wipes SQLite and allows subsequent incremental inserts.
+	if err := st2.Clear(); err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	if _, err := st2.InsertResource(&Resource{
+		RemoteID:   "post-clear",
+		Name:       "after.txt",
+		MimeType:   "text/plain",
+		ParentPath: "/",
+		Path:       "/after.txt",
+		State:      StateSynchronized,
+	}); err != nil {
+		t.Fatalf("InsertResource(post-clear): %v", err)
+	}
+	if err := st2.Close(); err != nil {
+		t.Fatalf("Close(st2): %v", err)
+	}
+
+	st3, err := Open(Options{CacheDir: dir, InMemory: true})
+	if err != nil {
+		t.Fatalf("Reopen(st3): %v", err)
+	}
+	defer st3.Close()
+	if st3.ResourceCount() != 1 || st3.SelectByPath("/after.txt", false) == nil {
+		t.Fatalf("post-clear reopened count=%d after=%+v", st3.ResourceCount(), st3.SelectByPath("/after.txt", false))
+	}
+}
+
+func TestIncrementalFlushWriteThroughAndDirectoryReplace(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(Options{CacheDir: dir, InMemory: false})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	for i := 0; i < 20; i++ {
+		if _, err := st.InsertResource(&Resource{
+			RemoteID:   fmt.Sprintf("wt-%d", i),
+			Name:       fmt.Sprintf("f-%d", i),
+			MimeType:   "text/plain",
+			ParentPath: "/dir",
+			Path:       fmt.Sprintf("/dir/f-%d", i),
+			State:      StateSynchronized,
+		}); err != nil {
+			t.Fatalf("InsertResource(%d): %v", i, err)
+		}
+	}
+	if got := st.flushSnapshotStats(); got.upsertedResources != 1 {
+		t.Fatalf("write-through single insert upserted %d rows, want 1", got.upsertedResources)
+	}
+
+	// Replace /dir children with 2 new entries; old 20 should be deleted incrementally.
+	_, err = st.ReplaceDirectoryChildren("/dir", false, []*Resource{
+		{RemoteID: "new-a", Name: "a", MimeType: "text/plain", ParentPath: "/dir", Path: "/dir/a", State: StateToDownload},
+		{RemoteID: "new-b", Name: "b", MimeType: "text/plain", ParentPath: "/dir", Path: "/dir/b", State: StateToDownload},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceDirectoryChildren: %v", err)
+	}
+	if got := st.flushSnapshotStats(); got.deletedResources != 20 || got.upsertedResources != 2 {
+		t.Fatalf("ReplaceDirectoryChildren flush stats = %+v, want deleted=20 upserted=2", got)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	st2, err := Open(Options{CacheDir: dir, InMemory: true})
+	if err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+	defer st2.Close()
+	kids := st2.SelectByParent("/dir", false)
+	if len(kids) != 2 || kids[0].RemoteID != "new-a" || kids[1].RemoteID != "new-b" {
+		t.Fatalf("reopened /dir children = %+v, want [new-a new-b]", kids)
+	}
+}
+
+func TestIncrementalFlushConcurrentMutations(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(Options{CacheDir: dir, InMemory: true, FlushIntervalSec: 300})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	const workers = 4
+	const perWorker = 50
+	for w := 0; w < workers; w++ {
+		w := w
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < perWorker; i++ {
+				ins, err := st.InsertResource(&Resource{
+					RemoteID:   fmt.Sprintf("w%d-%d", w, i),
+					Name:       fmt.Sprintf("w%d-%d", w, i),
+					MimeType:   "text/plain",
+					ParentPath: "/",
+					Path:       fmt.Sprintf("/w%d-%d", w, i),
+					State:      StateToDownload,
+				})
+				if err != nil {
+					t.Errorf("InsertResource: %v", err)
+					return
+				}
+				if i%3 == 0 {
+					_ = st.UpdateResourceState(ins.ID, StateSynchronized)
+				}
+				if i%5 == 0 {
+					_ = st.DeleteResource(ins.ID)
+				}
+				if i%10 == 0 {
+					if err := st.Flush(); err != nil {
+						t.Errorf("Flush: %v", err)
+						return
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	wantCount := st.ResourceCount()
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	st2, err := Open(Options{CacheDir: dir, InMemory: true})
+	if err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+	defer st2.Close()
+	if st2.ResourceCount() != wantCount {
+		t.Fatalf("reopened ResourceCount = %d, want %d", st2.ResourceCount(), wantCount)
+	}
+}
+
+func BenchmarkIncrementalFlushSingleUpdate(b *testing.B) {
+	dir := b.TempDir()
+	st, err := Open(Options{CacheDir: dir, InMemory: true, FlushIntervalSec: 3600})
+	if err != nil {
+		b.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+
+	var targetID int64
+	for i := 0; i < 5000; i++ {
+		ins, err := st.InsertResource(&Resource{
+			RemoteID:   fmt.Sprintf("bench-%d", i),
+			Name:       fmt.Sprintf("bench-%d.txt", i),
+			MimeType:   "text/plain",
+			Size:       int64(i),
+			HasSize:    true,
+			ParentPath: "/",
+			Path:       fmt.Sprintf("/bench-%d.txt", i),
+			State:      StateSynchronized,
+			LastUpdate: float64(i),
+		})
+		if err != nil {
+			b.Fatalf("InsertResource: %v", err)
+		}
+		if i == 0 {
+			targetID = ins.ID
+		}
+	}
+	if err := st.Flush(); err != nil {
+		b.Fatalf("initial Flush: %v", err)
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		state := StateToDownload
+		if i%2 == 0 {
+			state = StateSynchronized
+		}
+		if err := st.UpdateResourceState(targetID, state); err != nil {
+			b.Fatalf("UpdateResourceState: %v", err)
+		}
+		if err := st.Flush(); err != nil {
+			b.Fatalf("Flush: %v", err)
+		}
 	}
 }
