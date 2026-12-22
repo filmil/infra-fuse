@@ -15,6 +15,7 @@
 | `dropbox-fuse` | `//cmd/dropbox-fuse` | Multi-account fortified Dropbox FUSE daemon sharing the swappable cache subsystem | `$XDG_CONFIG_HOME/infra-fuse/dropbox/` |
 | `cloud-fuse` | `//cmd/cloud-fuse` | Multi-profile S3, Cloudflare R2, MinIO, and GCS object-storage FUSE daemon | `$XDG_CONFIG_HOME/infra-fuse/cloud/` |
 | `backup-fuse` | `//cmd/backup-fuse` | Read-only restic and borg backup repository FUSE daemon with backup health monitoring | `$XDG_CONFIG_HOME/infra-fuse/backup/` |
+| `webdav-fuse` | `//cmd/webdav-fuse` | Multi-endpoint fortified WebDAV FUSE daemon with Basic and Bearer authentication | `$XDG_CONFIG_HOME/infra-fuse/webdav/` |
 
 ## Architecture
 
@@ -268,6 +269,28 @@ password_command = "pass show backup/nas"
 backup-fuse ~/backups
 ```
 
+## `webdav-fuse`
+
+`webdav-fuse` mounts one or more RFC 4918 WebDAV endpoints under a single root mount point (for example `~/w/<mount>/`).
+It uses `pkg/supervise`, `pkg/journal`, `pkg/logging`, and the shared swappable cache subsystem (`sqlite`, `snapshot`, `sqlite-lru`) with bounded LRU disk eviction and streaming `MemoryBuffers`.
+
+### Configuration and usage
+
+`webdav-fuse` discovers `*.toml` files in `$XDG_CONFIG_HOME/infra-fuse/webdav/` (default `~/.config/infra-fuse/webdav/`) and caches content under `$XDG_CACHE_HOME/infra-fuse/webdav/<subdir>/`.
+Authentication supports HTTP Basic credentials via `password_file` or `password_command`, or HTTP Bearer tokens via `token_helper`.
+
+```toml
+[mounts.nextcloud]
+url = "https://cloud.example.com/remote.php/dav/files/alice"
+username = "alice"
+password_file = "~/.secrets/nextcloud-app-password"
+mount_subdir = "nextcloud"
+```
+
+```sh
+webdav-fuse ~/w
+```
+
 ## Building and testing
 
 Every build tool comes from `MODULE.bazel`.
@@ -284,7 +307,7 @@ cd integration && bazel test --registry=https://bcr.bazel.build //...
 Build the daemon binaries directly:
 
 ```sh
-bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse //cmd/cloud-fuse //cmd/backup-fuse
+bazel build -c opt //cmd/gdrive-fuse //cmd/sftp-fuse //cmd/dropbox-fuse //cmd/cloud-fuse //cmd/backup-fuse //cmd/webdav-fuse
 ```
 
 Build the IEEEtran PDF user and operator manual:
