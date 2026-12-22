@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "auth",
+    srcs = ["auth.go"],
+    importpath = "github.com/filmil/infra-fuse/internal/gdrive/auth",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//internal/gdrive/config",
+        "@com_github_golang_glog//:glog",
+        "@org_golang_x_oauth2//:oauth2",
+        "@org_golang_x_oauth2//google",
+    ],
+)
+
+go_test(
+    name = "auth_test",
+    size = "small",
+    srcs = ["auth_test.go"],
+    embed = [":auth"],
+    deps = [
+        "//internal/gdrive/config",
+        "@org_golang_x_oauth2//:oauth2",
+    ],
+)
