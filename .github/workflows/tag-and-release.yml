@@ -33,7 +33,7 @@ jobs:
       changed: ${{ steps.changes.outputs.changed }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -72,7 +72,7 @@ jobs:
       tag_name: ${{ steps.tag_version.outputs.new_tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -126,6 +126,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     strategy:
       matrix:
         include:
@@ -139,7 +141,7 @@ jobs:
             arch: arm64
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ needs.tag.outputs.tag_name }}
 
@@ -164,14 +166,24 @@ jobs:
           echo "${out}"
           grep -qx "Release:    ${{ needs.tag.outputs.tag_name }}" <<< "${out}"
 
-      - name: Upload binary archive
+      - name: Generate build provenance attestation
+        id: attest_bin
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "bazel-bin/release/gdrive-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip"
+
+      - name: Extract attestation bundle
+        run: |
+          jq --compact-output . "${{ steps.attest_bin.outputs.bundle-path }}" > "gdrive-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip.intoto.jsonl"
+
+      - name: Upload binary archive and attestation
         uses: ncipollo/release-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag: ${{ needs.tag.outputs.tag_name }}
           allowUpdates: true
-          artifacts: "bazel-bin/release/gdrive-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip"
+          artifacts: "bazel-bin/release/gdrive-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip,gdrive-fuse-${{ matrix.os }}-${{ matrix.arch }}.zip.intoto.jsonl"
 
   publish:
     needs: [tag, release]
