@@ -155,16 +155,21 @@ func Default() *Config {
 	}
 }
 
-// DefaultConfigPath returns the XDG configuration file path for sftp-fuse.
-func DefaultConfigPath() string {
+// DefaultConfigDir returns the XDG configuration directory for sftp-fuse.
+func DefaultConfigDir() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "infra-fuse", "sftp", "config.toml")
+		return filepath.Join(xdg, "infra-fuse", "sftp")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return filepath.Join(".config", "infra-fuse", "sftp", "config.toml")
+		return filepath.Join(".config", "infra-fuse", "sftp")
 	}
-	return filepath.Join(home, ".config", "infra-fuse", "sftp", "config.toml")
+	return filepath.Join(home, ".config", "infra-fuse", "sftp")
+}
+
+// DefaultConfigPath returns the primary XDG configuration file path for sftp-fuse.
+func DefaultConfigPath() string {
+	return filepath.Join(DefaultConfigDir(), "config.toml")
 }
 
 // ExpandPath expands a leading "~" or "~/" against the current user's home directory.
@@ -186,27 +191,172 @@ func ExpandPath(p string) string {
 	return p
 }
 
-// Load reads and validates a TOML configuration file at path.
+// DiscoverConfigPaths returns all .toml configuration files in dir.
+// When config.toml exists, it is listed first so global defaults apply before
+// additional host configuration files, which follow in alphabetical order.
+// Returns nil, nil when dir does not exist.
+func DiscoverConfigPaths(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading sftp-fuse config directory %s: %w", dir, err)
+	}
+	var primary string
+	var others []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".toml") {
+			continue
+		}
+		full := filepath.Join(dir, name)
+		info, err := os.Stat(full)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if name == "config.toml" {
+			primary = full
+		} else {
+			others = append(others, full)
+		}
+	}
+	sort.Strings(others)
+	var out []string
+	if primary != "" {
+		out = append(out, primary)
+	}
+	out = append(out, others...)
+	return out, nil
+}
+
+// Load reads and validates a single TOML configuration file at path.
 func Load(path string) (*Config, error) {
-	cfg := Default()
-	data, err := os.ReadFile(path)
+	return LoadMultiple([]string{path})
+}
+
+// LoadMultiple loads and merges one or more TOML configuration files (or
+// directories of .toml files) into a single validated Config. Top-level fields
+// defined in later files override earlier ones without resetting omitted
+// fields. SSH allowlists are combined in order without duplicates. Host
+// definitions across files are merged and duplicate host keys are rejected.
+func LoadMultiple(paths []string) (*Config, error) {
+	expanded, err := expandConfigPaths(paths)
 	if err != nil {
 		return nil, err
 	}
-	md, err := toml.Decode(string(data), cfg)
-	if err != nil {
-		return nil, fmt.Errorf("parsing sftp-fuse config %s: %w", path, err)
+	if len(expanded) == 0 {
+		return Default(), nil
 	}
-	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		return nil, fmt.Errorf("unknown keys in sftp-fuse config %s: %v", path, undecoded)
+
+	merged := Default()
+	seenAllow := make(map[string]bool)
+	hostSource := make(map[string]string)
+
+	for _, path := range expanded {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		part := Default()
+		md, err := toml.Decode(string(data), part)
+		if err != nil {
+			return nil, fmt.Errorf("parsing sftp-fuse config %s: %w", path, err)
+		}
+		if undecoded := md.Undecoded(); len(undecoded) > 0 {
+			return nil, fmt.Errorf("unknown keys in sftp-fuse config %s: %v", path, undecoded)
+		}
+
+		if md.IsDefined("attr_cache_ttl") {
+			merged.AttrCacheTTL = part.AttrCacheTTL
+		}
+		if md.IsDefined("dir_cache_ttl") {
+			merged.DirCacheTTL = part.DirCacheTTL
+		}
+		if md.IsDefined("connect_timeout") {
+			merged.ConnectTimeout = part.ConnectTimeout
+		}
+		if md.IsDefined("keepalive_interval") {
+			merged.KeepaliveInterval = part.KeepaliveInterval
+		}
+		if md.IsDefined("keepalive_max_missed") {
+			merged.KeepaliveMaxMissed = part.KeepaliveMaxMissed
+		}
+		if md.IsDefined("reconnect_backoff") {
+			merged.ReconnectBackoff = part.ReconnectBackoff
+		}
+		if md.IsDefined("known_hosts_path") {
+			merged.KnownHostsPath = part.KnownHostsPath
+		}
+		if md.IsDefined("strict_host_key_checking") {
+			merged.StrictHostKeyChecking = part.StrictHostKeyChecking
+		}
+		if md.IsDefined("ssh_config_path") {
+			merged.SSHConfigPath = part.SSHConfigPath
+		}
+		if md.IsDefined("read_only") {
+			merged.ReadOnly = part.ReadOnly
+		}
+
+		for _, name := range part.SSH.Allowlist {
+			if !seenAllow[name] {
+				seenAllow[name] = true
+				merged.SSH.Allowlist = append(merged.SSH.Allowlist, name)
+			}
+		}
+
+		var partNames []string
+		for name := range part.Hosts {
+			partNames = append(partNames, name)
+		}
+		sort.Strings(partNames)
+		for _, name := range partNames {
+			if prev, exists := hostSource[name]; exists {
+				return nil, fmt.Errorf("duplicate host %q defined in both %s and %s", name, prev, path)
+			}
+			hostSource[name] = path
+			merged.Hosts[name] = part.Hosts[name]
+		}
 	}
-	if cfg.Hosts == nil {
-		cfg.Hosts = make(map[string]*HostConfig)
+
+	if err := merged.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid sftp-fuse config %s: %w", strings.Join(expanded, ", "), err)
 	}
-	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid sftp-fuse config %s: %w", path, err)
+	return merged, nil
+}
+
+func expandConfigPaths(paths []string) ([]string, error) {
+	var out []string
+	seen := make(map[string]bool)
+	add := func(p string) {
+		if p == "" || seen[p] {
+			return
+		}
+		seen[p] = true
+		out = append(out, p)
 	}
-	return cfg, nil
+	for _, raw := range paths {
+		p := ExpandPath(strings.TrimSpace(raw))
+		if p == "" {
+			continue
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, err
+		}
+		if info.IsDir() {
+			found, err := DiscoverConfigPaths(p)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range found {
+				add(f)
+			}
+			continue
+		}
+		add(p)
+	}
+	return out, nil
 }
 
 // LoadOrDefault loads path if it exists, or returns Default() when missing.

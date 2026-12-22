@@ -185,21 +185,30 @@ func run(args []string) int {
 }
 
 func loadHostConfigs(opts *cliOptions, forceRO bool) ([]*sftpconfig.HostConfig, int) {
-	cfgPath := opts.configPath
-	if cfgPath == "" {
-		cfgPath = sftpconfig.DefaultConfigPath()
-	}
 	var (
-		cfg *sftpconfig.Config
-		err error
+		cfg        *sftpconfig.Config
+		err        error
+		configDesc string
 	)
-	if opts.configPath != "" {
-		cfg, err = sftpconfig.Load(cfgPath)
+	if len(opts.configPaths) > 0 {
+		configDesc = fmt.Sprintf("%v", opts.configPaths)
+		cfg, err = sftpconfig.LoadMultiple(opts.configPaths)
 	} else {
-		cfg, _, err = sftpconfig.LoadOrDefault(cfgPath)
+		configDir := sftpconfig.DefaultConfigDir()
+		configDesc = configDir
+		discovered, derr := sftpconfig.DiscoverConfigPaths(configDir)
+		if derr != nil {
+			glog.Errorf("%s: discovering configs in %s: %v", sftpfs.DaemonName, configDir, derr)
+			return nil, 1
+		}
+		if len(discovered) > 0 {
+			cfg, err = sftpconfig.LoadMultiple(discovered)
+		} else {
+			cfg = sftpconfig.Default()
+		}
 	}
 	if err != nil {
-		glog.Errorf("%s: loading config %s: %v", sftpfs.DaemonName, cfgPath, err)
+		glog.Errorf("%s: loading config %s: %v", sftpfs.DaemonName, configDesc, err)
 		return nil, 1
 	}
 
@@ -241,7 +250,7 @@ func loadHostConfigs(opts *cliOptions, forceRO bool) ([]*sftpconfig.HostConfig, 
 		return nil, 2
 	}
 	if len(hosts) == 0 {
-		glog.Errorf("%s: no hosts configured (pass -host NAME or define hosts in %s)", sftpfs.DaemonName, cfgPath)
+		glog.Errorf("%s: no hosts configured (pass -host NAME, pass -config FILE, or add *.toml files in %s)", sftpfs.DaemonName, configDesc)
 		return nil, 2
 	}
 	if opts.remotePath != "" {
