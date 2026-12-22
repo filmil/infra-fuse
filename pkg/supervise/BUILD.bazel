@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "supervise",
+    srcs = [
+        "memfd_linux_amd64.go",
+        "memfd_linux_arm64.go",
+        "memfd_linux_other.go",
+        "supervise.go",
+        "supervise_linux.go",
+        "supervise_other.go",
+    ],
+    importpath = "github.com/filmil/infra-fuse/pkg/supervise",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//third_party/fuse",
+        "@com_github_golang_glog//:glog",
+    ],
+)
+
+go_test(
+    name = "supervise_test",
+    size = "small",
+    srcs = [
+        "supervise_linux_test.go",
+        "supervise_test.go",
+    ],
+    embed = [":supervise"],
+)
