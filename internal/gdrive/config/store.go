@@ -61,7 +61,8 @@ var groupedTables = []groupDef{
 	}},
 	{"cache", []string{
 		"max_cache_size_mb", "metadata_memory_cache",
-		"metadata_memory_cache_saving_interval", "sqlite3_busy_timeout",
+		"metadata_memory_cache_saving_interval", "metadata_cache_backend",
+		"metadata_cache_lru_entries", "sqlite3_busy_timeout",
 		"data_directory", "cache_directory", "log_directory",
 	}},
 	{"io", []string{
@@ -117,6 +118,7 @@ func init() {
 		"max_upload_chunk_size": true, "memory_buffer_size": true,
 		"max_memory_cache_size": true, "read_ahead_buffers": true,
 		"metadata_memory_cache_saving_interval": true,
+		"metadata_cache_lru_entries":            true,
 		"async_upload_threads": true, "async_upload_queue_max_length": true,
 		"oauth2_loopback_port": true,
 	}
@@ -433,6 +435,8 @@ func toStringMap(c *Config) map[string]string {
 		"team_drive_id":                         c.TeamDriveID,
 		"metadata_memory_cache":                 strconv.FormatBool(c.MetadataMemoryCache),
 		"metadata_memory_cache_saving_interval": strconv.Itoa(c.MetadataMemoryCacheSavingInterval),
+		"metadata_cache_backend":                c.MetadataCacheBackend,
+		"metadata_cache_lru_entries":            strconv.Itoa(c.MetadataCacheLRUEntries),
 		"acknowledge_abuse":                     strconv.FormatBool(c.AcknowledgeAbuse),
 		"desktop_entry_exec":                    c.DesktopEntryExec,
 		"write_buffers":                         strconv.FormatBool(c.WriteBuffers),
@@ -552,6 +556,8 @@ func fromStringMap(m map[string]string) (*Config, error) {
 	getStr("team_drive_id", &c.TeamDriveID)
 	getBool("metadata_memory_cache", &c.MetadataMemoryCache)
 	getInt("metadata_memory_cache_saving_interval", &c.MetadataMemoryCacheSavingInterval)
+	getStr("metadata_cache_backend", &c.MetadataCacheBackend)
+	getInt("metadata_cache_lru_entries", &c.MetadataCacheLRUEntries)
 	getBool("acknowledge_abuse", &c.AcknowledgeAbuse)
 	getStr("desktop_entry_exec", &c.DesktopEntryExec)
 	getBool("write_buffers", &c.WriteBuffers)

@@ -68,7 +68,10 @@ Mounting `gdrive-fuse` at `~/g` exposes:
 
 ### Multi-tier caching
 
-- **Hot in-memory metadata index**: serves `getattr` and `readdir` hits from O(1) path and parent maps when `metadata_memory_cache = true`, flushing dirty state periodically to SQLite (`cache.db`).
+- **Swappable metadata cache backends**: selectable via `[cache] metadata_cache_backend` in config or `-cache_backend` on the command line (visible in `.status/<account>`):
+  - `sqlite` (default): serves `getattr` and `readdir` hits from O(1) in-memory maps when `metadata_memory_cache = true`, flushing only changed and deleted rows incrementally to SQLite (`cache.db`) in WAL mode.
+  - `snapshot`: serves hits from the same O(1) in-memory maps and persists through an atomic CRC32-verified binary snapshot (`cache.snap`) plus an append-only framed WAL (`cache.wal`) for fast `-supervise` restarts without SQLite.
+  - `sqlite-lru`: keeps metadata authoritatively in SQLite (`cache.db`) with a bounded in-memory LRU cache (`metadata_cache_lru_entries` or `-cache_lru_entries`, default 10000) to bound RAM on very large Drives.
 - **Incremental Drive changes sync**: polls `changes.list` after `metadata_cache_time` seconds so unchanged folders stay cached without full directory re-listings.
 - **LRU disk content cache**: stores downloaded files in `cache_directory`, verifies existing files by MD5 checksum to skip redundant downloads, and evicts oldest `Synchronized` files when `max_cache_size_mb` is exceeded.
 - **Streaming memory buffer pool**: streams files larger than `large_file_threshold_mb` via HTTP `Range` requests with concurrent read-ahead prefetching (`read_ahead_buffers`) and optional buffered writes (`write_buffers`).

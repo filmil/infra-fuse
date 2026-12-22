@@ -68,6 +68,7 @@ type AccountStatus struct {
 	ReadOnly          bool
 	ConfigPath        string
 	CacheDir          string
+	CacheBackend      string
 	CachedResources   int
 	CacheSizeBytes    int64
 	MaxCacheSizeBytes int64
@@ -143,6 +144,7 @@ func (e *Engine) StatusSnapshot() AccountStatus {
 		ReadOnly:          e.cfg.ReadOnly,
 		ConfigPath:        e.configPath,
 		CacheDir:          e.store.CacheDir(),
+		CacheBackend:      e.store.BackendName(),
 		CachedResources:   e.store.ResourceCount(),
 		MaxCacheSizeBytes: e.maxCacheBytes(),
 		UploadQueueLength: e.store.UploadQueueLength(),

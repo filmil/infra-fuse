@@ -5,7 +5,11 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "cache",
     srcs = [
+        "backend_snapshot.go",
+        "backend_sqlite.go",
+        "backend_sqlite_lru.go",
         "buffers.go",
+        "memindex.go",
         "store.go",
         "types.go",
     ],
