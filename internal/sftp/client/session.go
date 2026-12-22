@@ -189,7 +189,7 @@ func (m *SessionManager) Status() HostStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return HostStatus{
-		Name:              m.cfg.Name,
+		Name:              m.cfg.EffectiveMountDir(),
 		Address:           m.cfg.Address(),
 		RemotePath:        m.cfg.RemotePath,
 		State:             m.state,

@@ -50,6 +50,7 @@ Open files, kernel node IDs, and unsaved local cache writes survive the restart 
 Mounting `gdrive-fuse` at `~/g` exposes:
 
 - `~/g/<account>/`: one subdirectory per Google Drive account (for example `~/g/filmil@gmail.com/` and `~/g/work@example.com/`).
+  Set `[mount] mount_subdir` in any account config to rename its subdirectory (for example to mount two different `root_folder` paths from the same Google Drive account side by side).
   Each account subdirectory contains its Drive files plus `<account>/.Trash/`, `<account>/.shared/`, and `<account>/lost+found/`.
 - `~/g/.status/`: read-only live status files generated from memory without network calls:
   - `.status/daemon`: daemon version, PID, uptime, mode, mount point, and kernel FUSE control session path (`fuse_control_path`).
@@ -114,6 +115,7 @@ When Wi-Fi or VPN links drop, stalled connections tear down and reconnect withou
 Mounting `sftp-fuse` at `~/m` exposes:
 
 - `~/m/<host>/`: remote filesystem for each configured SSH host rooted at its `remote_path`.
+  Set `mount_subdir` under `[hosts.<name>]` to override the subdirectory name (for example to mount two different `remote_path` directories from the same SSH host).
 - `~/m/.status/`: read-only live status files generated without blocking on unreachable hosts:
   - `.status/daemon`: daemon version, PID, uptime, mode, mount point, and `fuse_control_path`.
   - `.status/hosts`: tab-separated summary of address, state, latency, reconnects, cache entries, and last error per host.

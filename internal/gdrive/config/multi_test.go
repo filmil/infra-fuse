@@ -129,3 +129,35 @@ func TestLoadMultiAccountRejectsInvalidInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadMultiAccountSameAccountDifferentMountSubdirs(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "same-account.toml")
+	body := `
+config_version = 1
+
+[accounts.work]
+label = "filmil@gmail.com"
+root_folder = "/Work"
+mount_subdir = "drive-work"
+
+[accounts.photos]
+label = "filmil@gmail.com"
+root_folder = "/Photos"
+mount_subdir = "drive-photos"
+`
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mac, err := LoadMultiAccount(p)
+	if err != nil {
+		t.Fatalf("LoadMultiAccount(same account, distinct mount_subdir): %v", err)
+	}
+	if len(mac.Accounts) != 2 {
+		t.Fatalf("len(Accounts) = %d, want 2", len(mac.Accounts))
+	}
+	if mac.Accounts[0].Config.EffectiveMountSubdir(mac.Accounts[0].Label) != "drive-photos" ||
+		mac.Accounts[1].Config.EffectiveMountSubdir(mac.Accounts[1].Label) != "drive-work" {
+		t.Fatalf("unexpected mount subdirs: %+v", mac.Accounts)
+	}
+}

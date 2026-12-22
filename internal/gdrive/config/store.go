@@ -47,7 +47,7 @@ var groupedTables = []groupDef{
 	}},
 	{"mount", []string{
 		"metadata_cache_time", "read_only", "umask", "root_folder",
-		"team_drive_id", "lost_and_found", "disable_trash",
+		"mount_subdir", "team_drive_id", "lost_and_found", "disable_trash",
 		"delete_forever_in_trash_folder", "keep_duplicates", "mv_keep_target",
 	}},
 	{"docs", []string{
@@ -434,6 +434,7 @@ func toStringMap(c *Config) map[string]string {
 		"log_directory":                         c.LogDirectory,
 		"log_to":                                c.LogTo,
 		"root_folder":                           c.RootFolder,
+		"mount_subdir":                          c.MountSubdir,
 		"team_drive_id":                         c.TeamDriveID,
 		"metadata_memory_cache":                 strconv.FormatBool(c.MetadataMemoryCache),
 		"metadata_memory_cache_saving_interval": strconv.Itoa(c.MetadataMemoryCacheSavingInterval),
@@ -558,6 +559,7 @@ func fromStringMap(m map[string]string) (*Config, error) {
 	getStr("log_directory", &c.LogDirectory)
 	getStr("log_to", &c.LogTo)
 	getStr("root_folder", &c.RootFolder)
+	getStr("mount_subdir", &c.MountSubdir)
 	getStr("team_drive_id", &c.TeamDriveID)
 	getBool("metadata_memory_cache", &c.MetadataMemoryCache)
 	getInt("metadata_memory_cache_saving_interval", &c.MetadataMemoryCacheSavingInterval)

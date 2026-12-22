@@ -159,3 +159,21 @@ root_folder = "/Work"
 		t.Fatalf("expected code 2 for unknown label, got %d", code)
 	}
 }
+
+func TestCheckUniqueMountSubdirs(t *testing.T) {
+	okAccounts := []*preparedAccount{
+		{label: "filmil-work", mountSubdir: "work"},
+		{label: "filmil-photos", mountSubdir: "photos"},
+	}
+	if err := checkUniqueMountSubdirs(okAccounts); err != nil {
+		t.Fatalf("checkUniqueMountSubdirs(unique): %v", err)
+	}
+
+	dupAccounts := []*preparedAccount{
+		{label: "filmil-a", mountSubdir: "shared"},
+		{label: "filmil-b", mountSubdir: "shared"},
+	}
+	if err := checkUniqueMountSubdirs(dupAccounts); err == nil {
+		t.Fatalf("expected error for duplicate mount_subdir")
+	}
+}
