@@ -14,11 +14,12 @@ def _pdf_to_png_impl(ctx):
         size = ctx.attr.size_px
         scale_flag = "-g%dx%d -dPDFFitPage" % (size, size)
         progress = "Rasterizing %s (%dx%d)" % (out.short_path, size, size)
+    device = "pngalpha" if ctx.attr.transparent else "png16m"
     cmd = "\n".join([
         "set -eu",
         'export PATH="/usr/bin:/bin:/usr/local/bin:${PATH:-}"',
         'GS="$(pwd)/' + tc.gs.path + '"',
-        '"$GS" -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m ' +
+        '"$GS" -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=' + device + " " +
         "-dTextAlphaBits=4 -dGraphicsAlphaBits=4 " +
         scale_flag + " " +
         '-sOutputFile="' + out.path + '" "' + ctx.file.src.path + '"',
@@ -52,6 +53,10 @@ pdf_to_png = rule(
         "dpi": attr.int(
             default = 0,
             doc = "Output resolution in DPI preserving page aspect ratio when > 0.",
+        ),
+        "transparent": attr.bool(
+            default = False,
+            doc = "Emit an RGBA PNG with transparent background using Ghostscript pngalpha.",
         ),
     },
     toolchains = [_TC],
