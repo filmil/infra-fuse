@@ -6,7 +6,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/infra-fuse-logo-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/logo/infra-fuse-logo-light.png">
-    <img alt="infra-fuse vintage typewriter logo" src="docs/logo/infra-fuse-logo-light.png" width="220">
+    <img alt="infra-fuse monochrome Ex Libris stamp logo" src="docs/logo/infra-fuse-logo-light.png" width="220">
   </picture>
 </p>
 

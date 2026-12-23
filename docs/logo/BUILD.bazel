@@ -3,7 +3,7 @@
 load("@rules_latex_host//latex:defs.bzl", "latex_document")
 load(":render.bzl", "pdf_to_png")
 
-# Authoritative LaTeX vector PDF logo (light theme: aged parchment + dark ink).
+# Authoritative LaTeX vector PDF logo (light theme: monochrome black Ex Libris stamp).
 latex_document(
     name = "infra-fuse-logo-light",
     main = "infra-fuse-logo-light.tex",
@@ -11,7 +11,7 @@ latex_document(
     deps = ["logo-body.tex"],
 )
 
-# Authoritative LaTeX vector PDF logo (dark theme: smoked charcoal + ivory ink).
+# Authoritative LaTeX vector PDF logo (dark theme: monochrome white Ex Libris stamp).
 latex_document(
     name = "infra-fuse-logo-dark",
     main = "infra-fuse-logo-dark.tex",
@@ -19,12 +19,13 @@ latex_document(
     deps = ["logo-body.tex"],
 )
 
-# Hermetic PNG renders at 512x512 and 1024x1024 from the compiled LaTeX PDFs.
+# Hermetic transparent PNG renders at 512x512 and 1024x1024 from the compiled LaTeX PDFs.
 pdf_to_png(
     name = "infra-fuse-logo-light-512",
     src = ":infra-fuse-logo-light",
     out = "infra-fuse-logo-light-512.png",
     size_px = 512,
+    transparent = True,
     visibility = ["//visibility:public"],
 )
 
@@ -33,6 +34,7 @@ pdf_to_png(
     src = ":infra-fuse-logo-dark",
     out = "infra-fuse-logo-dark-512.png",
     size_px = 512,
+    transparent = True,
     visibility = ["//visibility:public"],
 )
 
@@ -41,6 +43,7 @@ pdf_to_png(
     src = ":infra-fuse-logo-light",
     out = "infra-fuse-logo-light-1024.png",
     size_px = 1024,
+    transparent = True,
     visibility = ["//visibility:public"],
 )
 
@@ -49,5 +52,6 @@ pdf_to_png(
     src = ":infra-fuse-logo-dark",
     out = "infra-fuse-logo-dark-1024.png",
     size_px = 1024,
+    transparent = True,
     visibility = ["//visibility:public"],
 )
