@@ -45,10 +45,13 @@ func newFakeKernel(t *testing.T) (*fakeKernel, int) {
 }
 
 const (
-	opLookup  = 1
-	opOpen    = 14
-	opRead    = 15
-	opRelease = 18
+	opLookup     = 1
+	opOpen       = 14
+	opRead       = 15
+	opRelease    = 18
+	opOpendir    = 27
+	opReaddir    = 28
+	opReleasedir = 29
 )
 
 type inHeader struct {
@@ -144,6 +147,28 @@ func (k *fakeKernel) release(nodeID, fh uint64) {
 	_, _ = k.roundTrip(opRelease, nodeID, in[:])
 }
 
+func (k *fakeKernel) opendir(nodeID uint64) (int32, uint64) {
+	var in [8]byte
+	errno, body := k.roundTrip(opOpendir, nodeID, in[:])
+	if errno != 0 || len(body) < 8 {
+		return errno, 0
+	}
+	return 0, binary.LittleEndian.Uint64(body[0:8])
+}
+
+func (k *fakeKernel) readdir(nodeID, fh uint64, size uint32) (int32, []byte) {
+	var in [40]byte
+	binary.LittleEndian.PutUint64(in[0:8], fh)
+	binary.LittleEndian.PutUint32(in[16:20], size)
+	return k.roundTrip(opReaddir, nodeID, in[:])
+}
+
+func (k *fakeKernel) releasedir(nodeID, fh uint64) {
+	var in [24]byte
+	binary.LittleEndian.PutUint64(in[0:8], fh)
+	_, _ = k.roundTrip(opReleasedir, nodeID, in[:])
+}
+
 func TestFortifiedRestartSurvivesCrashAndNetworkDrop(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 	rootDir := t.TempDir()
@@ -216,11 +241,31 @@ func TestFortifiedRestartSurvivesCrashAndNetworkDrop(t *testing.T) {
 		t.Fatalf("Serve(1): %v", err)
 	}
 
+	// Verify FUSE_OPENDIR + FUSE_READDIR + FUSE_RELEASEDIR on root /, /.status, and /box1.
+	errno, rootDH := k.opendir(1)
+	if errno != 0 {
+		t.Fatalf("opendir(/) errno=%d", errno)
+	}
+	errno, rootDirents := k.readdir(1, rootDH, 4096)
+	if errno != 0 || !strings.Contains(string(rootDirents), "box1") || !strings.Contains(string(rootDirents), ".status") {
+		t.Fatalf("readdir(/) = (%d, %q)", errno, string(rootDirents))
+	}
+	k.releasedir(1, rootDH)
+
 	// Lookup /box1/secret.txt and open a handle on worker 1.
 	errno, boxNID := k.lookup(1, "box1")
 	if errno != 0 {
 		t.Fatalf("lookup(box1) errno=%d", errno)
 	}
+	errno, boxDH := k.opendir(boxNID)
+	if errno != 0 {
+		t.Fatalf("opendir(/box1) errno=%d", errno)
+	}
+	errno, boxDirents := k.readdir(boxNID, boxDH, 4096)
+	if errno != 0 || !strings.Contains(string(boxDirents), "secret.txt") {
+		t.Fatalf("readdir(/box1) = (%d, %q)", errno, string(boxDirents))
+	}
+	k.releasedir(boxNID, boxDH)
 	errno, fileNID := k.lookup(boxNID, "secret.txt")
 	if errno != 0 {
 		t.Fatalf("lookup(secret.txt) errno=%d", errno)

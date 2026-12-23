@@ -688,6 +688,9 @@ func (n *fuseNode) Readlink(ctx context.Context, _ *fuse.ReadlinkRequest) (strin
 
 // Open implements fusefs.NodeOpener.
 func (n *fuseNode) Open(ctx context.Context, req *fuse.OpenRequest, resp *fuse.OpenResponse) (fusefs.Handle, error) {
+	if req.Dir {
+		return n, nil
+	}
 	p := n.currentPath()
 	if data, ok := n.fs.syntheticFileContent(p); ok {
 		if !req.Flags.IsReadOnly() {

@@ -43,10 +43,13 @@ func newFakeKernel(t *testing.T) (*fakeKernel, int) {
 }
 
 const (
-	opLookup = 1
-	opOpen   = 14
-	opRead   = 15
-	opWrite  = 16
+	opLookup     = 1
+	opOpen       = 14
+	opRead       = 15
+	opWrite      = 16
+	opOpendir    = 27
+	opReaddir    = 28
+	opReleasedir = 29
 )
 
 type inHeader struct {
@@ -139,6 +142,32 @@ func (k *fakeKernel) write(nodeID, fh uint64, offset uint64, data []byte) uint32
 	return binary.LittleEndian.Uint32(body[:4])
 }
 
+func (k *fakeKernel) opendir(nodeID uint64) uint64 {
+	var p [8]byte
+	errCode, body := k.roundTrip(opOpendir, nodeID, p[:])
+	if errCode != 0 {
+		k.t.Fatalf("OPENDIR(%d) error = %d", nodeID, errCode)
+	}
+	return binary.LittleEndian.Uint64(body[:8])
+}
+
+func (k *fakeKernel) readdir(nodeID, fh uint64, size uint32) []byte {
+	var p [40]byte
+	binary.LittleEndian.PutUint64(p[0:8], fh)
+	binary.LittleEndian.PutUint32(p[16:20], size)
+	errCode, body := k.roundTrip(opReaddir, nodeID, p[:])
+	if errCode != 0 {
+		k.t.Fatalf("READDIR(%d, fh=%d) error = %d", nodeID, fh, errCode)
+	}
+	return body
+}
+
+func (k *fakeKernel) releasedir(nodeID, fh uint64) {
+	var p [24]byte
+	binary.LittleEndian.PutUint64(p[0:8], fh)
+	_, _ = k.roundTrip(opReleasedir, nodeID, p[:])
+}
+
 func TestRestartPreservesHandlesAndFlushesDirtyObject(t *testing.T) {
 	fake := newFakeObjectStore()
 	cacheDir := t.TempDir()
@@ -186,8 +215,20 @@ func TestRestartPreservesHandlesAndFlushesDirtyObject(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Verify FUSE_OPENDIR + FUSE_READDIR on root /, /r2, and /r2/assets.
+	rootDH := k1.opendir(1)
+	if got := string(k1.readdir(1, rootDH, 4096)); !strings.Contains(got, "r2") || !strings.Contains(got, ".status") {
+		t.Fatalf("readdir(/) = %q", got)
+	}
+	k1.releasedir(1, rootDH)
+
 	pNode := k1.lookup(1, "r2")
 	bNode := k1.lookup(pNode, "assets")
+	bDH := k1.opendir(bNode)
+	if got := string(k1.readdir(bNode, bDH, 4096)); !strings.Contains(got, "hello.txt") {
+		t.Fatalf("readdir(/r2/assets) = %q", got)
+	}
+	k1.releasedir(bNode, bDH)
 	fNode := k1.lookup(bNode, "hello.txt")
 	fh := k1.open(fNode, uint32(fuse.OpenReadWrite))
 	if got := string(k1.read(fNode, fh, 0, 64)); got != "hello cloud object" {
