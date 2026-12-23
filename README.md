@@ -30,28 +30,13 @@
 Each daemon separates kernel mount ownership from request serving, using the supervision model developed in `filmil/upspin` (`upspinfs`).
 On Linux (`-supervise`, enabled by default), the binary splits into two processes:
 
-```
-Linux Kernel (VFS / FUSE)
-  /dev/fuse                 /sys/fs/fuse/connections/<minor>
-    ^   |                         | (waiting / abort)
-    |   | fd 3 (inherited)        v
-+-------------------------------------------------------------+
-| Supervisor Process (gdrive-fuse -supervise=true)            |
-|  - Calls fuse.Mount() once and runs FUSE_INIT               |
-|  - Holds /dev/fuse (fd 3) and memfd journal (fd 4) open     |
-|  - Spawns serving child with Pdeathsig=SIGKILL              |
-|  - Watches liveness via out-of-process memory probes        |
-+----------------------------+--------------------------------+
-                             | ExtraFiles: fd 3, fd 4
-                             v
-+-------------------------------------------------------------+
-| Serving Child Process (gdrive-fuse -supervise=false)        |
-|  - Adopts /dev/fuse via fuse.Adopt() without FUSE_INIT      |
-|  - Replays memfd journal and restores FUSE node/handle IDs  |
-|  - Aborts up to 65536 lost requests with EIO (AbortLost)    |
-|  - Flushes restored dirty writes to Google Drive            |
-+-------------------------------------------------------------+
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/manual/figures/supervise-arch-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/manual/figures/supervise-arch-light.png">
+    <img alt="Two-process supervision architecture in pkg/supervise" src="docs/manual/figures/supervise-arch-light.png" width="460">
+  </picture>
+</p>
 
 When the serving child crashes or stops answering probes for `-hang_timeout` (default 1 minute) while kernel requests wait, the supervisor replaces the child without unmounting.
 Open files, kernel node IDs, and unsaved local cache writes survive the restart through the in-memory `memfd` journal (`pkg/journal`).

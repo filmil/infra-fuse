@@ -7,14 +7,20 @@ _TC = "@rules_latex_host//latex:toolchain_type"
 def _pdf_to_png_impl(ctx):
     tc = ctx.toolchains[_TC].latex
     out = ctx.actions.declare_file(ctx.attr.out)
-    size = ctx.attr.size_px
+    if ctx.attr.dpi > 0:
+        scale_flag = "-r%d" % ctx.attr.dpi
+        progress = "Rasterizing %s (%d dpi)" % (out.short_path, ctx.attr.dpi)
+    else:
+        size = ctx.attr.size_px
+        scale_flag = "-g%dx%d -dPDFFitPage" % (size, size)
+        progress = "Rasterizing %s (%dx%d)" % (out.short_path, size, size)
     cmd = "\n".join([
         "set -eu",
         'export PATH="/usr/bin:/bin:/usr/local/bin:${PATH:-}"',
         'GS="$(pwd)/' + tc.gs.path + '"',
         '"$GS" -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m ' +
         "-dTextAlphaBits=4 -dGraphicsAlphaBits=4 " +
-        "-g%dx%d -dPDFFitPage " % (size, size) +
+        scale_flag + " " +
         '-sOutputFile="' + out.path + '" "' + ctx.file.src.path + '"',
     ])
     ctx.actions.run_shell(
@@ -23,7 +29,7 @@ def _pdf_to_png_impl(ctx):
         outputs = [out],
         command = cmd,
         mnemonic = "PdfToPng",
-        progress_message = "Rasterizing %s (%dx%d)" % (out.short_path, size, size),
+        progress_message = progress,
     )
     return [DefaultInfo(files = depset([out]))]
 
@@ -41,7 +47,11 @@ pdf_to_png = rule(
         ),
         "size_px": attr.int(
             default = 512,
-            doc = "Square output dimensions in pixels.",
+            doc = "Square output dimensions in pixels (used when dpi == 0).",
+        ),
+        "dpi": attr.int(
+            default = 0,
+            doc = "Output resolution in DPI preserving page aspect ratio when > 0.",
         ),
     },
     toolchains = [_TC],

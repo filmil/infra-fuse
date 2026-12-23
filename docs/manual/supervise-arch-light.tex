@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: Apache-2.0
+% Standalone light-theme render of the IEEEtran supervision architecture diagram.
+\documentclass[border=8pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\tikzset{
+  box/.style={draw=black!80,rounded corners=1.5pt,align=center,inner sep=4pt,
+              minimum height=6.5mm,font=\scriptsize,text=black},
+  sbox/.style={box,fill=blue!8},
+  act/.style={box,fill=green!10},
+  ghost/.style={box,fill=black!5},
+  fl/.style={-{Stealth[length=4pt]},draw=black!85,shorten >=2.5pt,shorten <=2.5pt},
+  fld/.style={-{Stealth[length=4pt]},draw=black!85,dashed,shorten >=2.5pt,shorten <=2.5pt},
+}
+
+\begin{document}
+\input{figures/supervise-arch-body.tex}
+\end{document}

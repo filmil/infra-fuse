@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("@rules_latex_host//latex:defs.bzl", "latex_document")
+load("//docs/logo:render.bzl", "pdf_to_png")
 
 # Generates buildstamp.tex from Bazel workspace status when built with
 # --config=release (--stamp), or a development placeholder otherwise.
@@ -33,5 +34,40 @@ latex_document(
     name = "infra-fuse-manual",
     main = "infra-fuse-manual.tex",
     visibility = ["//visibility:public"],
-    deps = glob(["sections/*.tex"]) + [":buildstamp"],
+    deps = glob([
+        "sections/*.tex",
+        "figures/*.tex",
+    ]) + [":buildstamp"],
+)
+
+# Standalone light and dark renders of the IEEEtran supervision architecture
+# diagram for README.md.
+latex_document(
+    name = "supervise-arch-light",
+    main = "supervise-arch-light.tex",
+    visibility = ["//visibility:public"],
+    deps = ["figures/supervise-arch-body.tex"],
+)
+
+latex_document(
+    name = "supervise-arch-dark",
+    main = "supervise-arch-dark.tex",
+    visibility = ["//visibility:public"],
+    deps = ["figures/supervise-arch-body.tex"],
+)
+
+pdf_to_png(
+    name = "supervise-arch-light-png",
+    src = ":supervise-arch-light",
+    out = "supervise-arch-light.png",
+    dpi = 300,
+    visibility = ["//visibility:public"],
+)
+
+pdf_to_png(
+    name = "supervise-arch-dark-png",
+    src = ":supervise-arch-dark",
+    out = "supervise-arch-dark.png",
+    dpi = 300,
+    visibility = ["//visibility:public"],
 )
