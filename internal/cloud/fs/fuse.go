@@ -573,6 +573,9 @@ func (n *fuseNode) ReadDirAll(ctx context.Context) ([]fuse.Dirent, error) {
 
 // Open implements fusefs.NodeOpener.
 func (n *fuseNode) Open(_ context.Context, req *fuse.OpenRequest, resp *fuse.OpenResponse) (fusefs.Handle, error) {
+	if req.Dir {
+		return n, nil
+	}
 	if _, ok := n.syntheticContent(); ok {
 		if !req.Flags.IsReadOnly() {
 			return nil, syscall.EROFS

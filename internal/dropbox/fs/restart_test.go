@@ -43,10 +43,13 @@ func newFakeKernel(t *testing.T) (*fakeKernel, int) {
 }
 
 const (
-	opLookup = 1
-	opOpen   = 14
-	opRead   = 15
-	opWrite  = 16
+	opLookup     = 1
+	opOpen       = 14
+	opRead       = 15
+	opWrite      = 16
+	opOpendir    = 27
+	opReaddir    = 28
+	opReleasedir = 29
 )
 
 type inHeader struct {
@@ -142,6 +145,32 @@ func (k *fakeKernel) write(nodeID, fh uint64, offset uint64, data []byte) uint32
 	return binary.LittleEndian.Uint32(body[:4])
 }
 
+func (k *fakeKernel) opendir(nodeID uint64) uint64 {
+	var p [8]byte
+	errCode, body := k.roundTrip(opOpendir, nodeID, p[:])
+	if errCode != 0 {
+		k.t.Fatalf("OPENDIR(%d) error = %d", nodeID, errCode)
+	}
+	return binary.LittleEndian.Uint64(body[:8])
+}
+
+func (k *fakeKernel) readdir(nodeID, fh uint64, size uint32) []byte {
+	var p [40]byte
+	binary.LittleEndian.PutUint64(p[0:8], fh)
+	binary.LittleEndian.PutUint32(p[16:20], size)
+	errCode, body := k.roundTrip(opReaddir, nodeID, p[:])
+	if errCode != 0 {
+		k.t.Fatalf("READDIR(%d, fh=%d) error = %d", nodeID, fh, errCode)
+	}
+	return body
+}
+
+func (k *fakeKernel) releasedir(nodeID, fh uint64) {
+	var p [24]byte
+	binary.LittleEndian.PutUint64(p[0:8], fh)
+	_, _ = k.roundTrip(opReleasedir, nodeID, p[:])
+}
+
 func TestRestartPreservesOpenHandlesAndFlushesDirtyCache(t *testing.T) {
 	fake := newFakeDropboxClient()
 	cacheDir := t.TempDir()
@@ -188,7 +217,19 @@ func TestRestartPreservesOpenHandlesAndFlushesDirtyCache(t *testing.T) {
 		t.Fatalf("Serve 1: %v", err)
 	}
 
+	// Verify FUSE_OPENDIR + FUSE_READDIR on root / and /personal.
+	rootDH := k1.opendir(1)
+	if got := string(k1.readdir(1, rootDH, 4096)); !strings.Contains(got, "personal") || !strings.Contains(got, ".status") {
+		t.Fatalf("readdir(/) = %q", got)
+	}
+	k1.releasedir(1, rootDH)
+
 	acctNode := k1.lookup(1, "personal")
+	acctDH := k1.opendir(acctNode)
+	if got := string(k1.readdir(acctNode, acctDH, 4096)); !strings.Contains(got, "hello.txt") {
+		t.Fatalf("readdir(/personal) = %q", got)
+	}
+	k1.releasedir(acctNode, acctDH)
 	fileNode := k1.lookup(acctNode, "hello.txt")
 	fh := k1.open(fileNode, uint32(fuse.OpenReadWrite))
 	if got := string(k1.read(fileNode, fh, 0, 64)); got != "hello dropbox" {
