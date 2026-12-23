@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Hermetic PDF-to-PNG rasterization rule using the registered LaTeX toolchain's Ghostscript."""
+
+_TC = "@rules_latex_host//latex:toolchain_type"
+
+def _pdf_to_png_impl(ctx):
+    tc = ctx.toolchains[_TC].latex
+    out = ctx.actions.declare_file(ctx.attr.out)
+    size = ctx.attr.size_px
+    cmd = "\n".join([
+        "set -eu",
+        'export PATH="/usr/bin:/bin:/usr/local/bin:${PATH:-}"',
+        'GS="$(pwd)/' + tc.gs.path + '"',
+        '"$GS" -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m ' +
+        "-dTextAlphaBits=4 -dGraphicsAlphaBits=4 " +
+        "-g%dx%d -dPDFFitPage " % (size, size) +
+        '-sOutputFile="' + out.path + '" "' + ctx.file.src.path + '"',
+    ])
+    ctx.actions.run_shell(
+        inputs = [ctx.file.src],
+        tools = depset([tc.gs], transitive = [tc.files]),
+        outputs = [out],
+        command = cmd,
+        mnemonic = "PdfToPng",
+        progress_message = "Rasterizing %s (%dx%d)" % (out.short_path, size, size),
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+pdf_to_png = rule(
+    implementation = _pdf_to_png_impl,
+    attrs = {
+        "src": attr.label(
+            allow_single_file = [".pdf"],
+            mandatory = True,
+            doc = "Source PDF file produced by latex_document.",
+        ),
+        "out": attr.string(
+            mandatory = True,
+            doc = "Output PNG filename.",
+        ),
+        "size_px": attr.int(
+            default = 512,
+            doc = "Square output dimensions in pixels.",
+        ),
+    },
+    toolchains = [_TC],
+)

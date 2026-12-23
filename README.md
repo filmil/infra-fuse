@@ -2,6 +2,14 @@
 [![Tag and Release](https://github.com/filmil/infra-fuse/actions/workflows/tag-and-release.yml/badge.svg)](https://github.com/filmil/infra-fuse/releases)
 [![Publish to Bazel Registry](https://github.com/filmil/infra-fuse/actions/workflows/publish.yml/badge.svg)](https://github.com/filmil/infra-fuse/actions/workflows/publish.yml)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/infra-fuse-logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo/infra-fuse-logo-light.png">
+    <img alt="infra-fuse vintage typewriter logo" src="docs/logo/infra-fuse-logo-light.png" width="220">
+  </picture>
+</p>
+
 # infra-fuse
 
 `infra-fuse` is a repository of useful infrastructure FUSE daemons written in Go and built hermetically with Bazel.
