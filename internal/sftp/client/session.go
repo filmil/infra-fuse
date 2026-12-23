@@ -4,6 +4,8 @@ package client
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -376,13 +378,6 @@ func (m *SessionManager) dial(ctx context.Context) (*ssh.Client, *sftp.Client, n
 	}
 
 	timeout := m.connectTimeout()
-	sshCfg := &ssh.ClientConfig{
-		User:            m.cfg.User,
-		Auth:            authMethods,
-		HostKeyCallback: hostKeyCB,
-		Timeout:         timeout,
-	}
-
 	addr := net.JoinHostPort(m.cfg.HostName, strconv.Itoa(m.cfg.Port))
 	dialer := &net.Dialer{Timeout: timeout}
 	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
@@ -391,6 +386,20 @@ func (m *SessionManager) dial(ctx context.Context) (*ssh.Client, *sftp.Client, n
 			_ = agConn.Close()
 		}
 		return nil, nil, nil, fmt.Errorf("sftp %s dial %s: %w", m.cfg.Name, addr, err)
+	}
+
+	sshCfg := &ssh.ClientConfig{
+		User:            m.cfg.User,
+		Auth:            authMethods,
+		HostKeyCallback: hostKeyCB,
+		Timeout:         timeout,
+	}
+	if m.cfg.StrictHostKeyChecking != config.StrictHostKeyNo && m.cfg.KnownHostsPath != "" {
+		algos := knownHostKeyAlgorithms(m.cfg.KnownHostsPath, addr, rawConn.RemoteAddr())
+		if len(algos) > 0 {
+			sshCfg.HostKeyAlgorithms = algos
+			glog.V(1).Infof("sftp-fuse: %s host key algorithms for %s: %v", m.cfg.Name, addr, algos)
+		}
 	}
 
 	// Enforce a hard deadline across both SSH handshake and SFTP subsystem open
@@ -485,6 +494,99 @@ func (m *SessionManager) buildHostKeyCallback() (ssh.HostKeyCallback, error) {
 		}
 		return knownhosts.New(m.cfg.KnownHostsPath)
 	}
+}
+
+var (
+	probeKeyOnce sync.Once
+	probePubKey  ssh.PublicKey
+)
+
+func dummyHostKey() ssh.PublicKey {
+	probeKeyOnce.Do(func() {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err == nil {
+			probePubKey, _ = ssh.NewPublicKey(pub)
+		}
+	})
+	return probePubKey
+}
+
+// knownHostKeyAlgorithms inspects known_hosts for entries matching addr or
+// remoteAddr and returns an ordered HostKeyAlgorithms preference list putting
+// the host's already-known key algorithms first (matching OpenSSH's
+// order_hostkeyalgs behavior). Without this, golang.org/x/crypto/ssh can
+// negotiate an ECDSA or RSA key against a multi-key server when known_hosts
+// only holds its ssh-ed25519 key, causing a spurious "knownhosts: key mismatch".
+func knownHostKeyAlgorithms(khPath, addr string, remoteAddr net.Addr) []string {
+	defaultOrder := []string{
+		ssh.CertAlgoED25519v01,
+		ssh.KeyAlgoED25519,
+		ssh.CertAlgoECDSA256v01,
+		ssh.KeyAlgoECDSA256,
+		ssh.CertAlgoECDSA384v01,
+		ssh.KeyAlgoECDSA384,
+		ssh.CertAlgoECDSA521v01,
+		ssh.KeyAlgoECDSA521,
+		ssh.CertAlgoRSASHA512v01,
+		ssh.KeyAlgoRSASHA512,
+		ssh.CertAlgoRSASHA256v01,
+		ssh.KeyAlgoRSASHA256,
+		ssh.CertAlgoRSAv01,
+		ssh.KeyAlgoRSA,
+	}
+
+	probe := dummyHostKey()
+	if probe == nil {
+		return defaultOrder
+	}
+	cb, err := knownhosts.New(khPath)
+	if err != nil {
+		return defaultOrder
+	}
+	err = cb(addr, remoteAddr, probe)
+	var keyErr *knownhosts.KeyError
+	if !errors.As(err, &keyErr) || len(keyErr.Want) == 0 {
+		return defaultOrder
+	}
+
+	var out []string
+	seen := make(map[string]bool)
+	add := func(algos ...string) {
+		for _, a := range algos {
+			if a != "" && !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+
+	for _, want := range keyErr.Want {
+		if want.Key == nil {
+			continue
+		}
+		switch kt := want.Key.Type(); kt {
+		case ssh.KeyAlgoED25519:
+			add(ssh.CertAlgoED25519v01, ssh.KeyAlgoED25519)
+		case ssh.KeyAlgoECDSA256:
+			add(ssh.CertAlgoECDSA256v01, ssh.KeyAlgoECDSA256)
+		case ssh.KeyAlgoECDSA384:
+			add(ssh.CertAlgoECDSA384v01, ssh.KeyAlgoECDSA384)
+		case ssh.KeyAlgoECDSA521:
+			add(ssh.CertAlgoECDSA521v01, ssh.KeyAlgoECDSA521)
+		case ssh.KeyAlgoRSA:
+			add(
+				ssh.CertAlgoRSASHA512v01, ssh.KeyAlgoRSASHA512,
+				ssh.CertAlgoRSASHA256v01, ssh.KeyAlgoRSASHA256,
+				ssh.CertAlgoRSAv01, ssh.KeyAlgoRSA,
+			)
+		default:
+			add(kt)
+		}
+	}
+	// Keep standard algorithms as fallbacks so a genuinely changed/removed
+	// host key still negotiates and triggers an explicit key mismatch error.
+	add(defaultOrder...)
+	return out
 }
 
 func (m *SessionManager) acceptNewHostKeyCallback() ssh.HostKeyCallback {

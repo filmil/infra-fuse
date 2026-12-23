@@ -40,6 +40,12 @@ type Server struct {
 // Start launches a new in-process SSH+SFTP server serving rootDir and writes
 // an authorized client ed25519 private key into keyDir.
 func Start(rootDir, keyDir, username string) (*Server, error) {
+	return StartWithHostKeys(rootDir, keyDir, username)
+}
+
+// StartWithHostKeys behaves like Start and registers any additional host keys
+// on the server before accepting connections.
+func StartWithHostKeys(rootDir, keyDir, username string, extraHostKeys ...ssh.Signer) (*Server, error) {
 	if username == "" {
 		username = "testuser"
 	}
@@ -84,6 +90,9 @@ func Start(rootDir, keyDir, username string) (*Server, error) {
 		},
 	}
 	sshCfg.AddHostKey(hostSigner)
+	for _, k := range extraHostKeys {
+		sshCfg.AddHostKey(k)
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -4,13 +4,21 @@ package client
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/filmil/infra-fuse/internal/sftp/config"
 	"github.com/filmil/infra-fuse/internal/sftp/sftptest"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 func TestSessionManagerEndToEndAndReconnectAfterDrop(t *testing.T) {
@@ -144,5 +152,82 @@ func TestVerifyLoginSucceedsAndFailsWithoutKeys(t *testing.T) {
 	badPathCfg.RemotePath = filepath.Join(srv.RootDir, "does-not-exist")
 	if err := NewSessionManager(&badPathCfg).VerifyLogin(context.Background()); err == nil {
 		t.Fatalf("expected VerifyLogin to fail for non-existent remote_path")
+	}
+}
+
+func TestHostKeyNegotiationPrefersKnownHostsAlgorithm(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
+	rootDir := t.TempDir()
+	keyDir := t.TempDir()
+
+	ecdsaPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("ecdsa.GenerateKey: %v", err)
+	}
+	ecdsaSigner, err := ssh.NewSignerFromKey(ecdsaPriv)
+	if err != nil {
+		t.Fatalf("ssh.NewSignerFromKey: %v", err)
+	}
+
+	// Start a server with BOTH ssh-ed25519 (default) and ecdsa-sha2-nistp256 host keys.
+	srv, err := sftptest.StartWithHostKeys(rootDir, keyDir, "alice", ecdsaSigner)
+	if err != nil {
+		t.Fatalf("sftptest.StartWithHostKeys: %v", err)
+	}
+	defer srv.Close()
+
+	hostEntry := knownhosts.Normalize(fmt.Sprintf("%s:%d", srv.Host, srv.Port))
+
+	// Case 1: known_hosts only records ssh-ed25519.
+	khEd := filepath.Join(keyDir, "known_hosts_ed25519")
+	if err := os.WriteFile(khEd, []byte(knownhosts.Line([]string{hostEntry}, srv.HostPubKey)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	edCfg := &config.HostConfig{
+		Name:                  "edonly",
+		HostName:              srv.Host,
+		Port:                  srv.Port,
+		User:                  srv.User,
+		RemotePath:            srv.RootDir,
+		IdentityFiles:         []string{srv.KeyPath},
+		KnownHostsPath:        khEd,
+		StrictHostKeyChecking: config.StrictHostKeyYes,
+		ConnectTimeout:        config.Duration{Duration: 5 * time.Second},
+	}
+	if err := NewSessionManager(edCfg).VerifyLogin(context.Background()); err != nil {
+		t.Fatalf("VerifyLogin with ed25519-only known_hosts failed: %v", err)
+	}
+
+	// Case 2: known_hosts only records ecdsa-sha2-nistp256.
+	khEC := filepath.Join(keyDir, "known_hosts_ecdsa")
+	if err := os.WriteFile(khEC, []byte(knownhosts.Line([]string{hostEntry}, ecdsaSigner.PublicKey())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ecCfg := *edCfg
+	ecCfg.Name = "ecdsaonly"
+	ecCfg.KnownHostsPath = khEC
+	if err := NewSessionManager(&ecCfg).VerifyLogin(context.Background()); err != nil {
+		t.Fatalf("VerifyLogin with ecdsa-only known_hosts failed: %v", err)
+	}
+
+	// Case 3: known_hosts records a DIFFERENT ed25519 key -> must still reject with key mismatch.
+	wrongPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongSSHPub, err := ssh.NewPublicKey(wrongPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	khWrong := filepath.Join(keyDir, "known_hosts_wrong")
+	if err := os.WriteFile(khWrong, []byte(knownhosts.Line([]string{hostEntry}, wrongSSHPub)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wrongCfg := *edCfg
+	wrongCfg.Name = "wrongkey"
+	wrongCfg.KnownHostsPath = khWrong
+	err = NewSessionManager(&wrongCfg).VerifyLogin(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "key mismatch") {
+		t.Fatalf("expected knownhosts key mismatch error for wrong key, got: %v", err)
 	}
 }
