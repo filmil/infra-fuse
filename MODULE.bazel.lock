@@ -603,7 +603,7 @@
     "@@rules_latex_host+//latex:extensions.bzl%hermetic_latex": {
       "general": {
         "bzlTransitiveDigest": "kEKkF7HzrdCB8wfkjbA3yKO/MJnrOjTJuSJE9pqjWyA=",
-        "usagesDigest": "5/YJFMoKpsp021QhUxERGm7jT0B2yl66FmvuRHjgMs0=",
+        "usagesDigest": "zljEFFw4yyOhU5aCAthyB9z8g5FLymbJkni3XTF9Kvw=",
         "recordedInputs": [
           "REPO_MAPPING:rules_latex_host+,platforms platforms"
         ],
@@ -617,12 +617,16 @@
               "engine": "bin/x86_64-linux/pdflatex",
               "packages": [
                 "cite",
+                "courier",
                 "enumitem",
                 "ieeetran",
                 "listings",
                 "microtype",
                 "multirow",
-                "pgf"
+                "pgf",
+                "pgfopts",
+                "pgfornament",
+                "standalone"
               ],
               "archives": {},
               "packages_repository": "https://texlive.info/tlnet-archive/2026/08/01/tlnet/"

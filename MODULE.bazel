@@ -26,12 +26,16 @@ hermetic_latex = use_extension(
 hermetic_latex.toolchain(
     texlive_packages = [
         "cite",
+        "courier",
         "enumitem",
         "ieeetran",
         "listings",
         "microtype",
         "multirow",
         "pgf",
+        "pgfopts",
+        "pgfornament",
+        "standalone",
     ],
 )
 use_repo(hermetic_latex, "hermetic_latex")
