@@ -1,0 +1,33 @@
+% SPDX-License-Identifier: Apache-2.0
+% Standalone dark-theme render of the IEEEtran supervision architecture diagram.
+\documentclass[border=8pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\definecolor{canvasbg}{RGB}{13,17,23}
+\definecolor{fgtext}{RGB}{230,237,243}
+\definecolor{bordercol}{RGB}{139,148,158}
+\definecolor{kernbg}{RGB}{33,38,45}
+\definecolor{supbg}{RGB}{24,42,68}
+\definecolor{childbg}{RGB}{22,49,38}
+
+\pagecolor{canvasbg}
+\color{fgtext}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\tikzset{
+  box/.style={draw=bordercol,rounded corners=1.5pt,align=center,inner sep=4pt,
+              minimum height=6.5mm,font=\scriptsize,text=fgtext},
+  sbox/.style={box,fill=supbg},
+  act/.style={box,fill=childbg},
+  ghost/.style={box,fill=kernbg},
+  fl/.style={-{Stealth[length=4pt]},draw=fgtext,shorten >=2.5pt,shorten <=2.5pt},
+  fld/.style={-{Stealth[length=4pt]},draw=fgtext,dashed,shorten >=2.5pt,shorten <=2.5pt},
+}
+
+\begin{document}
+\input{figures/supervise-arch-body.tex}
+\end{document}
