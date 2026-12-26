@@ -120,6 +120,7 @@ func TestMountLayoutLatestCacheStatusAndEROFS(t *testing.T) {
 	ffs := NewMultiFuseFS(MultiOptions{
 		Mountpoint:      "/tmp/backups",
 		FuseControlPath: "/sys/fs/fuse/connections/77",
+		CacheDir:        "/var/cache/infra-fuse/backup",
 		Repos: []RepoMount{
 			{
 				Label:        "laptop",
@@ -223,7 +224,7 @@ func TestMountLayoutLatestCacheStatusAndEROFS(t *testing.T) {
 	sdir := statusDirNode.(*statusRootDir)
 	daemonNode, _ := sdir.Lookup(ctx, "daemon")
 	daemonTxt, _ := daemonNode.(*syntheticFileNode).ReadAll(ctx)
-	for _, want := range []string{"daemon: backup-fuse", "read_only: true", "fuse_control_path: /sys/fs/fuse/connections/77"} {
+	for _, want := range []string{"daemon: backup-fuse", "read_only: true", "fuse_control_path: /sys/fs/fuse/connections/77", "cache_dir: /var/cache/infra-fuse/backup"} {
 		if !strings.Contains(string(daemonTxt), want) {
 			t.Fatalf(".status/daemon missing %q:\n%s", want, string(daemonTxt))
 		}

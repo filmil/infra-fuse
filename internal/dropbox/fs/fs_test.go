@@ -276,6 +276,7 @@ func TestMultiFuseFSSyntheticRootAndStatus(t *testing.T) {
 	ffs := NewMultiFuseFS(MultiOptions{
 		Mountpoint:      "/home/user/d",
 		FuseControlPath: "/sys/fs/fuse/connections/77",
+		CacheDir:        "/var/cache/infra-fuse/dropbox",
 		Accounts:        []AccountMount{{Label: "my-dropbox", Engine: eng, CacheDir: cacheDir}},
 		Supervised:      true,
 		HangTimeout:     time.Minute,
@@ -314,7 +315,8 @@ func TestMultiFuseFSSyntheticRootAndStatus(t *testing.T) {
 	if err := h.(*fuseHandle).Read(ctx, &fuse.ReadRequest{Size: 4096}, &resp); err != nil {
 		t.Fatalf("Read(daemon): %v", err)
 	}
-	if !strings.Contains(string(resp.Data), "fuse_control_path: /sys/fs/fuse/connections/77") {
-		t.Fatalf("daemon status missing fuse_control_path:\n%s", string(resp.Data))
+	if !strings.Contains(string(resp.Data), "fuse_control_path: /sys/fs/fuse/connections/77") ||
+		!strings.Contains(string(resp.Data), "cache_dir: /var/cache/infra-fuse/dropbox") {
+		t.Fatalf("daemon status missing fuse_control_path or cache_dir:\n%s", string(resp.Data))
 	}
 }
