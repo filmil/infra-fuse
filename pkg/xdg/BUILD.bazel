@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "xdg",
+    srcs = ["xdg.go"],
+    importpath = "github.com/filmil/infra-fuse/pkg/xdg",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "xdg_test",
+    srcs = ["xdg_test.go"],
+    embed = [":xdg"],
+)

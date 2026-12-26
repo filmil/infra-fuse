@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/filmil/infra-fuse/pkg/xdg"
 )
 
 const (
@@ -147,87 +148,31 @@ func Default() *Config {
 // DefaultConfigDir returns the XDG configuration directory for dropbox-fuse
 // ($XDG_CONFIG_HOME/infra-fuse/dropbox).
 func DefaultConfigDir() string {
-	return filepath.Join(xdgBase("XDG_CONFIG_HOME", ".config"), "infra-fuse", "dropbox")
+	return xdg.ConfigDir("infra-fuse", "dropbox")
 }
 
 // DefaultDataDir returns the XDG data directory for dropbox-fuse
 // ($XDG_DATA_HOME/infra-fuse/dropbox).
 func DefaultDataDir() string {
-	return filepath.Join(xdgBase("XDG_DATA_HOME", filepath.Join(".local", "share")), "infra-fuse", "dropbox")
+	return xdg.DataDir("infra-fuse", "dropbox")
 }
 
 // DefaultCacheDir returns the XDG cache directory for dropbox-fuse
 // ($XDG_CACHE_HOME/infra-fuse/dropbox).
 func DefaultCacheDir() string {
-	return filepath.Join(xdgBase("XDG_CACHE_HOME", ".cache"), "infra-fuse", "dropbox")
-}
-
-func xdgBase(envVar, fallbackRel string) string {
-	if v := os.Getenv(envVar); v != "" {
-		return v
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fallbackRel
-	}
-	return filepath.Join(home, fallbackRel)
+	return xdg.CacheDir("infra-fuse", "dropbox")
 }
 
 // ExpandPath expands a leading "~" or "~/" against the current user's home directory.
 func ExpandPath(p string) string {
-	if p == "" {
-		return ""
-	}
-	if p == "~" {
-		if home, err := os.UserHomeDir(); err == nil {
-			return home
-		}
-		return p
-	}
-	if strings.HasPrefix(p, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, p[2:])
-		}
-	}
-	return p
+	return xdg.ExpandPath(p)
 }
 
 // DiscoverConfigPaths returns all .toml configuration files in dir, ordering
 // config.toml first when present, followed by remaining *.toml files sorted
 // alphabetically. Returns nil, nil when dir does not exist.
 func DiscoverConfigPaths(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("reading dropbox-fuse config directory %s: %w", dir, err)
-	}
-	var primary string
-	var others []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".toml") {
-			continue
-		}
-		full := filepath.Join(dir, name)
-		info, err := os.Stat(full)
-		if err != nil || info.IsDir() {
-			continue
-		}
-		if name == "config.toml" {
-			primary = full
-		} else {
-			others = append(others, full)
-		}
-	}
-	sort.Strings(others)
-	var out []string
-	if primary != "" {
-		out = append(out, primary)
-	}
-	out = append(out, others...)
-	return out, nil
+	return xdg.DiscoverTOML(dir, "dropbox-fuse")
 }
 
 // Load reads and validates a single TOML configuration file at path.
