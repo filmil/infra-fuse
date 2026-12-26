@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/filmil/infra-fuse/pkg/xdg"
 )
 
 const (
@@ -160,14 +161,7 @@ func Default() *Config {
 
 // DefaultConfigDir returns the XDG configuration directory for sftp-fuse.
 func DefaultConfigDir() string {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "infra-fuse", "sftp")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return filepath.Join(".config", "infra-fuse", "sftp")
-	}
-	return filepath.Join(home, ".config", "infra-fuse", "sftp")
+	return xdg.ConfigDir("infra-fuse", "sftp")
 }
 
 // DefaultConfigPath returns the primary XDG configuration file path for sftp-fuse.
@@ -177,21 +171,7 @@ func DefaultConfigPath() string {
 
 // ExpandPath expands a leading "~" or "~/" against the current user's home directory.
 func ExpandPath(p string) string {
-	if p == "" {
-		return ""
-	}
-	if p == "~" {
-		if home, err := os.UserHomeDir(); err == nil {
-			return home
-		}
-		return p
-	}
-	if strings.HasPrefix(p, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, p[2:])
-		}
-	}
-	return p
+	return xdg.ExpandPath(p)
 }
 
 // DiscoverConfigPaths returns all .toml configuration files in dir.
@@ -199,38 +179,7 @@ func ExpandPath(p string) string {
 // additional host configuration files, which follow in alphabetical order.
 // Returns nil, nil when dir does not exist.
 func DiscoverConfigPaths(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("reading sftp-fuse config directory %s: %w", dir, err)
-	}
-	var primary string
-	var others []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".toml") {
-			continue
-		}
-		full := filepath.Join(dir, name)
-		info, err := os.Stat(full)
-		if err != nil || info.IsDir() {
-			continue
-		}
-		if name == "config.toml" {
-			primary = full
-		} else {
-			others = append(others, full)
-		}
-	}
-	sort.Strings(others)
-	var out []string
-	if primary != "" {
-		out = append(out, primary)
-	}
-	out = append(out, others...)
-	return out, nil
+	return xdg.DiscoverTOML(dir, "sftp-fuse")
 }
 
 // Load reads and validates a single TOML configuration file at path.
