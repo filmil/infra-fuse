@@ -226,6 +226,7 @@ func TestMultiAccountRootStatusAndCrashRestart(t *testing.T) {
 		ffs := NewMultiFuseFS(MultiOptions{
 			Mountpoint:      "/mnt/g",
 			FuseControlPath: "/sys/fs/fuse/connections/42",
+			CacheDir:        "/var/cache/gdfuse",
 			Supervised:      adopted,
 			HangTimeout:     time.Minute,
 			Accounts: []AccountMount{
@@ -298,7 +299,8 @@ func TestMultiAccountRootStatusAndCrashRestart(t *testing.T) {
 	daemonStatus := kernel1.readSmallFile(statusDirID, "daemon")
 	if !strings.Contains(daemonStatus, "daemon=gdrive-fuse") ||
 		!strings.Contains(daemonStatus, "accounts_count=2") ||
-		!strings.Contains(daemonStatus, "fuse_control_path=/sys/fs/fuse/connections/42") {
+		!strings.Contains(daemonStatus, "fuse_control_path=/sys/fs/fuse/connections/42") ||
+		!strings.Contains(daemonStatus, "cache_dir=/var/cache/gdfuse") {
 		t.Errorf("unexpected .status/daemon:\n%s", daemonStatus)
 	}
 	accountsStatus := kernel1.readSmallFile(statusDirID, "accounts")

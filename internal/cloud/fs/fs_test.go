@@ -222,6 +222,7 @@ func TestCloudEngineBucketsCRUDStreamingAndWritebackLimit(t *testing.T) {
 	ffs := NewMultiFuseFS(MultiOptions{
 		Mountpoint:      "/home/user/cloud",
 		FuseControlPath: "/sys/fs/fuse/connections/99",
+		CacheDir:        "/var/cache/infra-fuse/cloud",
 		Profiles:        []ProfileMount{{Label: "r2", Provider: "r2", Endpoint: prof.Endpoint, Engine: eng, CacheDir: cacheDir}},
 		Supervised:      true,
 	})
@@ -242,7 +243,8 @@ func TestCloudEngineBucketsCRUDStreamingAndWritebackLimit(t *testing.T) {
 	if err := h.(*fuseHandle).Read(ctx, &fuse.ReadRequest{Size: 4096}, &resp); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(resp.Data), "fuse_control_path: /sys/fs/fuse/connections/99") {
-		t.Fatalf("daemon status missing fuse_control_path:\n%s", string(resp.Data))
+	if !strings.Contains(string(resp.Data), "fuse_control_path: /sys/fs/fuse/connections/99") ||
+		!strings.Contains(string(resp.Data), "cache_dir: /var/cache/infra-fuse/cloud") {
+		t.Fatalf("daemon status missing fuse_control_path or cache_dir:\n%s", string(resp.Data))
 	}
 }

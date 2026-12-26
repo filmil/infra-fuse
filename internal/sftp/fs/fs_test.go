@@ -79,10 +79,11 @@ func TestMultiHostFuseOperationsAndSyntheticFiles(t *testing.T) {
 		}
 	}
 
-	// Synthetic files report expected fields including fuse_control_path.
+	// Synthetic files report expected fields including fuse_control_path and cache_dir.
 	daemonData, ok := ffs.syntheticFileContent("/.status/daemon")
 	if !ok || !strings.Contains(string(daemonData), "daemon=sftp-fuse") ||
-		!strings.Contains(string(daemonData), "fuse_control_path=/sys/fs/fuse/connections/88") {
+		!strings.Contains(string(daemonData), "fuse_control_path=/sys/fs/fuse/connections/88") ||
+		!strings.Contains(string(daemonData), "cache_dir=none") {
 		t.Fatalf("unexpected /.status/daemon: %q", string(daemonData))
 	}
 	readmeData, ok := ffs.syntheticFileContent("/README.md")

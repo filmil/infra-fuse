@@ -189,6 +189,7 @@ func TestWebDAVEngineCRUDAndStatus(t *testing.T) {
 	ffs := NewMultiFuseFS(MultiOptions{
 		Mountpoint:      "/home/user/w",
 		FuseControlPath: "/sys/fs/fuse/connections/88",
+		CacheDir:        "/var/cache/infra-fuse/webdav",
 		Mounts:          []EndpointMount{{Label: "home-nas", URL: mcfg.URL, Engine: eng, CacheDir: cacheDir}},
 		Supervised:      true,
 	})
@@ -209,7 +210,8 @@ func TestWebDAVEngineCRUDAndStatus(t *testing.T) {
 	if err := h.(*fuseHandle).Read(ctx, &fuse.ReadRequest{Size: 4096}, &resp); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(resp.Data), "fuse_control_path: /sys/fs/fuse/connections/88") {
-		t.Fatalf("daemon status missing fuse_control_path:\n%s", string(resp.Data))
+	if !strings.Contains(string(resp.Data), "fuse_control_path: /sys/fs/fuse/connections/88") ||
+		!strings.Contains(string(resp.Data), "cache_dir: /var/cache/infra-fuse/webdav") {
+		t.Fatalf("daemon status missing fuse_control_path or cache_dir:\n%s", string(resp.Data))
 	}
 }
