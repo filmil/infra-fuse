@@ -13,7 +13,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	"github.com/filmil/infra-fuse/internal/gdrive/config"
 	"github.com/filmil/infra-fuse/internal/gdrive/driveapi"
 	"github.com/filmil/infra-fuse/pkg/journal"

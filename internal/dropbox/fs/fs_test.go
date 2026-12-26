@@ -14,7 +14,7 @@ import (
 
 	"github.com/filmil/infra-fuse/internal/dropbox/api"
 	"github.com/filmil/infra-fuse/internal/dropbox/config"
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	"github.com/filmil/infra-fuse/third_party/fuse"
 )
 

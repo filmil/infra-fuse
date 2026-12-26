@@ -13,7 +13,7 @@ go_library(
         "store.go",
         "types.go",
     ],
-    importpath = "github.com/filmil/infra-fuse/internal/gdrive/cache",
+    importpath = "github.com/filmil/infra-fuse/pkg/cache",
     visibility = ["//visibility:public"],
     deps = [
         "//internal/gdrive/config",

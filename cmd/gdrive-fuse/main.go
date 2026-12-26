@@ -24,7 +24,7 @@ import (
 	"syscall"
 
 	"github.com/filmil/infra-fuse/internal/gdrive/auth"
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	"github.com/filmil/infra-fuse/internal/gdrive/config"
 	"github.com/filmil/infra-fuse/internal/gdrive/driveapi"
 	gdrivefs "github.com/filmil/infra-fuse/internal/gdrive/fs"

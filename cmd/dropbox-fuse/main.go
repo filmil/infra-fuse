@@ -24,7 +24,7 @@ import (
 	dbxapi "github.com/filmil/infra-fuse/internal/dropbox/api"
 	dbxconfig "github.com/filmil/infra-fuse/internal/dropbox/config"
 	dbxfs "github.com/filmil/infra-fuse/internal/dropbox/fs"
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	"github.com/filmil/infra-fuse/pkg/daemon"
 	"github.com/filmil/infra-fuse/pkg/supervise"
 	"github.com/golang/glog"

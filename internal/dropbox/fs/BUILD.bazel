@@ -14,7 +14,7 @@ go_library(
     deps = [
         "//internal/dropbox/api",
         "//internal/dropbox/config",
-        "//internal/gdrive/cache",
+        "//pkg/cache",
         "//pkg/journal",
         "//pkg/statusfs",
         "//pkg/supervise",
@@ -35,7 +35,7 @@ go_test(
     deps = [
         "//internal/dropbox/api",
         "//internal/dropbox/config",
-        "//internal/gdrive/cache",
+        "//pkg/cache",
         "//third_party/fuse",
     ] + select({
         "@rules_go//go/platform:android": [
