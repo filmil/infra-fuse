@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -260,5 +261,237 @@ func TestTokenHelperAuthAndServiceAccountRetained(t *testing.T) {
 	_, err = saMgr.EnsureAuthorized(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "service account credentials") {
 		t.Fatalf("expected service account credential error, got: %v", err)
+	}
+}
+
+func TestExtractAuthCode(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr string
+	}{
+		{
+			name:  "raw code",
+			input: "  4/0A-raw-code-123  \n",
+			want:  "4/0A-raw-code-123",
+		},
+		{
+			name:  "full loopback redirect URL",
+			input: "http://127.0.0.1:8080/oauth2callback?state=state&code=4%2F0A-url-code&scope=https://www.googleapis.com/auth/drive\n",
+			want:  "4/0A-url-code",
+		},
+		{
+			name:  "query fragment",
+			input: "state=abc&code=frag-code-99&scope=drive",
+			want:  "frag-code-99",
+		},
+		{
+			name:    "redirect URL with error",
+			input:   "http://127.0.0.1:8080/oauth2callback?error=access_denied",
+			wantErr: "access_denied",
+		},
+		{
+			name:    "redirect URL with error description",
+			input:   "http://127.0.0.1:8080/oauth2callback?error=access_denied&error_description=user+cancelled",
+			wantErr: "user cancelled",
+		},
+		{
+			name:    "redirect URL missing code",
+			input:   "http://127.0.0.1:8080/oauth2callback?state=state",
+			wantErr: "does not contain a code",
+		},
+		{
+			name:    "empty input",
+			input:   "   \n",
+			wantErr: "empty verification code",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := extractAuthCode(tc.input)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("extractAuthCode(%q) err = %v, want substring %q", tc.input, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("extractAuthCode(%q) unexpected error: %v", tc.input, err)
+			}
+			if got != tc.want {
+				t.Fatalf("extractAuthCode(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHeadlessAuthCodeFlowWithRedirectURL(t *testing.T) {
+	var gotRedirectURI string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		gotRedirectURI = r.Form.Get("redirect_uri")
+		if got := r.Form.Get("code"); got != "pasted-url-code" {
+			t.Errorf("code = %q, want pasted-url-code", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token":  "headless-url-access",
+			"refresh_token": "headless-url-refresh",
+			"token_type":    "Bearer",
+			"expires_in":    3600,
+		})
+	}))
+	defer srv.Close()
+
+	statePath := filepath.Join(t.TempDir(), "state")
+	cfg := config.Default(false)
+	cfg.ClientID = "cid"
+	cfg.ClientSecret = "csec"
+	var out bytes.Buffer
+	browserCalled := false
+	mgr := NewManager(Options{
+		Config:    cfg,
+		State:     config.EmptyState(),
+		StatePath: statePath,
+		Headless:  true,
+		Stdin:     strings.NewReader("http://127.0.0.1:8080/oauth2callback?state=state&code=pasted-url-code&scope=drive\n"),
+		Stdout:    &out,
+		OpenBrowser: func(browser, targetURL string) error {
+			browserCalled = true
+			return nil
+		},
+		Endpoint: oauth2.Endpoint{
+			AuthURL:  srv.URL + "/auth",
+			TokenURL: srv.URL + "/token",
+		},
+		HTTPClient: srv.Client(),
+	})
+
+	ts, err := mgr.EnsureAuthorized(context.Background())
+	if err != nil {
+		t.Fatalf("EnsureAuthorized: %v", err)
+	}
+	if browserCalled {
+		t.Fatalf("OpenBrowser must not be called in headless mode")
+	}
+	if gotRedirectURI != "http://127.0.0.1:8080/oauth2callback" {
+		t.Fatalf("redirect_uri = %q, want http://127.0.0.1:8080/oauth2callback", gotRedirectURI)
+	}
+	if strings.Contains(out.String(), "urn:ietf:wg:oauth:2.0:oob") {
+		t.Fatalf("headless auth URL must not use deprecated OOB redirect URI:\n%s", out.String())
+	}
+	tok, err := ts.Token()
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	if tok.AccessToken != "headless-url-access" {
+		t.Fatalf("AccessToken = %q, want headless-url-access", tok.AccessToken)
+	}
+}
+
+func TestAutoHeadlessEnvironmentSkipsBrowser(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if got := r.Form.Get("code"); got != "auto-headless-code" {
+			t.Errorf("code = %q, want auto-headless-code", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token":  "auto-access",
+			"refresh_token": "auto-refresh",
+			"token_type":    "Bearer",
+			"expires_in":    3600,
+		})
+	}))
+	defer srv.Close()
+
+	cfg := config.Default(false)
+	cfg.ClientID = "cid"
+	cfg.ClientSecret = "csec"
+	var out bytes.Buffer
+	browserCalled := false
+	mgr := NewManager(Options{
+		Config:      cfg,
+		State:       config.EmptyState(),
+		Headless:    false,
+		HeadlessEnv: func() bool { return true },
+		Stdin:       strings.NewReader("http://127.0.0.1:8080/oauth2callback?code=auto-headless-code\n"),
+		Stdout:      &out,
+		OpenBrowser: func(browser, targetURL string) error {
+			browserCalled = true
+			return nil
+		},
+		Endpoint: oauth2.Endpoint{
+			AuthURL:  srv.URL + "/auth",
+			TokenURL: srv.URL + "/token",
+		},
+		HTTPClient: srv.Client(),
+	})
+
+	ts, err := mgr.EnsureAuthorized(context.Background())
+	if err != nil {
+		t.Fatalf("EnsureAuthorized: %v", err)
+	}
+	if browserCalled {
+		t.Fatalf("OpenBrowser must not be called when HeadlessEnv is true")
+	}
+	tok, err := ts.Token()
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	if tok.AccessToken != "auto-access" {
+		t.Fatalf("AccessToken = %q, want auto-access", tok.AccessToken)
+	}
+}
+
+func TestLoopbackFallsBackToManualPromptWhenBrowserFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if got := r.Form.Get("code"); got != "fallback-code" {
+			t.Errorf("code = %q, want fallback-code", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token":  "fallback-access",
+			"refresh_token": "fallback-refresh",
+			"token_type":    "Bearer",
+			"expires_in":    3600,
+		})
+	}))
+	defer srv.Close()
+
+	cfg := config.Default(false)
+	cfg.ClientID = "cid"
+	cfg.ClientSecret = "csec"
+	var out bytes.Buffer
+	mgr := NewManager(Options{
+		Config:      cfg,
+		State:       config.EmptyState(),
+		Headless:    false,
+		HeadlessEnv: func() bool { return false },
+		Port:        18923,
+		Stdin:       strings.NewReader("http://127.0.0.1:18923/oauth2callback?code=fallback-code\n"),
+		Stdout:      &out,
+		OpenBrowser: func(browser, targetURL string) error {
+			return errors.New("no browser installed")
+		},
+		Endpoint: oauth2.Endpoint{
+			AuthURL:  srv.URL + "/auth",
+			TokenURL: srv.URL + "/token",
+		},
+		HTTPClient: srv.Client(),
+	})
+
+	ts, err := mgr.EnsureAuthorized(context.Background())
+	if err != nil {
+		t.Fatalf("EnsureAuthorized: %v", err)
+	}
+	tok, err := ts.Token()
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	if tok.AccessToken != "fallback-access" {
+		t.Fatalf("AccessToken = %q, want fallback-access", tok.AccessToken)
 	}
 }
