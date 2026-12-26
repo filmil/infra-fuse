@@ -23,11 +23,8 @@ import (
 	sftpclient "github.com/filmil/infra-fuse/internal/sftp/client"
 	sftpconfig "github.com/filmil/infra-fuse/internal/sftp/config"
 	sftpfs "github.com/filmil/infra-fuse/internal/sftp/fs"
-	"github.com/filmil/infra-fuse/pkg/journal"
-	"github.com/filmil/infra-fuse/pkg/logging"
+	"github.com/filmil/infra-fuse/pkg/daemon"
 	"github.com/filmil/infra-fuse/pkg/supervise"
-	"github.com/filmil/infra-fuse/pkg/version"
-	"github.com/filmil/infra-fuse/third_party/fuse"
 	"github.com/golang/glog"
 )
 
@@ -46,16 +43,8 @@ func run(args []string) int {
 		glog.Errorf("%s: %v", sftpfs.DaemonName, err)
 		return 2
 	}
-	if opts.showVersion {
-		fmt.Print(version.String(sftpfs.DaemonName))
-		return 0
-	}
-	if supervise.HandleProbe(opts.fuseProbe) {
-		return 0
-	}
-	if err := logging.Configure(opts.log); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", sftpfs.DaemonName, err)
-		return 2
+	if handled, code := daemon.HandleStartupFlags(sftpfs.DaemonName, opts.CommonOptions); handled {
+		return code
 	}
 	if opts.mountpoint == "" {
 		glog.Errorf("%s: missing mountpoint argument (use -h for usage)", sftpfs.DaemonName)
@@ -70,8 +59,8 @@ func run(args []string) int {
 	// Never stat mountpoint in an adopted -supervise worker (fuse_fd >= 0):
 	// the supervisor already owns the mounted FUSE endpoint, so os.Stat would
 	// self-deadlock waiting for this worker to serve FUSE_GETATTR.
-	if opts.fuseFD < 0 {
-		if err := validateMountpoint(mountpoint); err != nil {
+	if opts.FuseFD < 0 {
+		if err := daemon.ValidateMountpoint(mountpoint); err != nil {
 			glog.Errorf("%s: %v", sftpfs.DaemonName, err)
 			return 1
 		}
@@ -90,7 +79,7 @@ func run(args []string) int {
 	// missing SSH keys or broken credentials fail fast instead of hanging reads.
 	// Adopted workers (fuse_fd >= 0) skip preflight to preserve live mounts
 	// across transient network drops.
-	if opts.fuseFD < 0 && !opts.skipLoginCheck {
+	if opts.FuseFD < 0 && !opts.skipLoginCheck {
 		if err := preflightHosts(ctx, hosts); err != nil {
 			glog.Errorf("%s: startup login check failed: %v", sftpfs.DaemonName, err)
 			return 1
@@ -99,24 +88,20 @@ func run(args []string) int {
 
 	// Supervisor mode owns /dev/fuse + memfd journal and recycles the worker
 	// on crashes or hang-timeout stalls without breaking the mountpoint.
-	if opts.supervise && opts.fuseFD < 0 {
+	if opts.Supervise && opts.FuseFD < 0 {
 		childArgs := supervise.ArgsWithout(args, "supervise")
 		return supervise.Run(ctx, supervise.Config{
 			DaemonName:   sftpfs.DaemonName,
 			Mountpoint:   mountpoint,
 			MountOptions: mountOpts,
-			HangTimeout:  opts.hangTimeout,
+			HangTimeout:  opts.HangTimeout,
 			ChildArgs:    childArgs,
 		})
 	}
 
-	if opts.fuseDebug {
-		fuse.Debug = func(msg any) {
-			glog.V(1).Infof("fuse: %v", msg)
-		}
-	}
+	daemon.EnableFuseDebug(opts.FuseDebug)
 
-	adopted := opts.fuseFD >= 0
+	adopted := opts.FuseFD >= 0
 	hostMounts := make([]sftpfs.HostMount, 0, len(hosts))
 	managers := make([]*sftpclient.SessionManager, 0, len(hosts))
 	defer func() {
@@ -135,41 +120,10 @@ func run(args []string) int {
 		})
 	}
 
-	var (
-		conn     *fuse.Conn
-		j        *journal.Journal
-		restored *journal.State
-	)
-	if adopted {
-		conn, err = supervise.Adopt(opts.fuseFD, opts.fuseProto)
-		if err != nil {
-			glog.Errorf("%s: adopting /dev/fuse descriptor: %v", sftpfs.DaemonName, err)
-			return 1
-		}
-		if opts.journalFD >= 0 {
-			jfile := os.NewFile(uintptr(opts.journalFD), "journal")
-			jOpen, st, jerr := journal.Open(jfile)
-			if jerr != nil {
-				glog.Errorf("%s: opening journal: %v; continuing without table recovery", sftpfs.DaemonName, jerr)
-			} else {
-				j = jOpen
-				if len(st.Nodes) > 0 {
-					restored = &st
-				}
-			}
-		}
-	} else {
-		conn, err = fuse.Mount(mountpoint, mountOpts...)
-		if err != nil {
-			glog.Errorf("%s: mounting %s: %v", sftpfs.DaemonName, mountpoint, err)
-			return 1
-		}
-		<-conn.Ready
-		if err := conn.MountError; err != nil {
-			glog.Errorf("%s: mount error on %s: %v", sftpfs.DaemonName, mountpoint, err)
-			_ = conn.Close()
-			return 1
-		}
+	conn, j, restored, err := daemon.OpenConnection(sftpfs.DaemonName, mountpoint, mountOpts, opts.CommonOptions)
+	if err != nil {
+		glog.Errorf("%s: %v", sftpfs.DaemonName, err)
+		return 1
 	}
 	defer conn.Close()
 
@@ -182,28 +136,9 @@ func run(args []string) int {
 		FuseControlPath: supervise.ConnectionPath(mountpoint),
 		Hosts:           hostMounts,
 		Supervised:      adopted,
-		HangTimeout:     opts.hangTimeout,
+		HangTimeout:     opts.HangTimeout,
 	})
-	serveDone, err := ffs.Serve(conn, j, restored, adopted)
-	if err != nil {
-		glog.Errorf("%s: starting FUSE server: %v", sftpfs.DaemonName, err)
-		return 1
-	}
-
-	select {
-	case err := <-serveDone:
-		if err != nil {
-			glog.Errorf("%s: FUSE server stopped with error: %v", sftpfs.DaemonName, err)
-			return 1
-		}
-		return 0
-	case <-ctx.Done():
-		glog.Infof("%s: signal received; shutting down", sftpfs.DaemonName)
-		if !adopted {
-			_ = fuse.Unmount(mountpoint)
-		}
-		return 0
-	}
+	return daemon.ServeUntilExit(ctx, sftpfs.DaemonName, mountpoint, adopted, ffs, conn, j, restored)
 }
 
 func loadHostConfigs(opts *cliOptions, forceRO bool) ([]*sftpconfig.HostConfig, int) {

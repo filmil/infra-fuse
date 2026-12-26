@@ -36,8 +36,8 @@ func TestParseCLIFlags(t *testing.T) {
 	if !opts.checkOnStart || !opts.skipLoginCheck {
 		t.Fatalf("expected checkOnStart and skipLoginCheck true")
 	}
-	if opts.logging.Verbosity != 2 || !opts.logging.LogToStderr {
-		t.Fatalf("unexpected logging options: %+v", opts.logging)
+	if opts.Log.Verbosity != 2 || !opts.Log.LogToStderr {
+		t.Fatalf("unexpected logging options: %+v", opts.Log)
 	}
 }
 

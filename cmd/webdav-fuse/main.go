@@ -24,11 +24,8 @@ import (
 	davclient "github.com/filmil/infra-fuse/internal/webdav/client"
 	davconfig "github.com/filmil/infra-fuse/internal/webdav/config"
 	davfs "github.com/filmil/infra-fuse/internal/webdav/fs"
-	"github.com/filmil/infra-fuse/pkg/journal"
-	"github.com/filmil/infra-fuse/pkg/logging"
+	"github.com/filmil/infra-fuse/pkg/daemon"
 	"github.com/filmil/infra-fuse/pkg/supervise"
-	"github.com/filmil/infra-fuse/pkg/version"
-	"github.com/filmil/infra-fuse/third_party/fuse"
 	"github.com/golang/glog"
 )
 
@@ -47,16 +44,8 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", davfs.DaemonName, err)
 		return 2
 	}
-	if opts.showVersion {
-		fmt.Print(version.String(davfs.DaemonName))
-		return 0
-	}
-	if supervise.HandleProbe(opts.fuseProbe) {
-		return 0
-	}
-	if err := logging.Configure(opts.log); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", davfs.DaemonName, err)
-		return 2
+	if handled, code := daemon.HandleStartupFlags(davfs.DaemonName, opts.CommonOptions); handled {
+		return code
 	}
 	if opts.mountpoint == "" {
 		glog.Errorf("%s: missing mountpoint argument (use -h for usage)", davfs.DaemonName)
@@ -69,8 +58,8 @@ func run(args []string) int {
 		return 1
 	}
 	// Never stat mountpoint in an adopted -supervise worker (fuse_fd >= 0).
-	if opts.fuseFD < 0 {
-		if err := validateMountpoint(mountpoint); err != nil {
+	if opts.FuseFD < 0 {
+		if err := daemon.ValidateMountpoint(mountpoint); err != nil {
 			glog.Errorf("%s: %v", davfs.DaemonName, err)
 			return 1
 		}
@@ -85,7 +74,7 @@ func run(args []string) int {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopSignals()
 
-	if opts.fuseFD < 0 && !opts.skipLoginCheck {
+	if opts.FuseFD < 0 && !opts.skipLoginCheck {
 		for _, m := range mounts {
 			c, err := davclient.NewHTTPClient(m, nil)
 			if err != nil {
@@ -99,7 +88,7 @@ func run(args []string) int {
 		}
 	}
 
-	if opts.supervise && opts.fuseFD < 0 {
+	if opts.Supervise && opts.FuseFD < 0 {
 		if opts.clearCache {
 			for _, m := range mounts {
 				if st, err := cache.Open(cache.Options{
@@ -118,18 +107,14 @@ func run(args []string) int {
 			DaemonName:   davfs.DaemonName,
 			Mountpoint:   mountpoint,
 			MountOptions: mountOpts,
-			HangTimeout:  opts.hangTimeout,
+			HangTimeout:  opts.HangTimeout,
 			ChildArgs:    childArgs,
 		})
 	}
 
-	if opts.fuseDebug {
-		fuse.Debug = func(msg any) {
-			glog.V(1).Infof("fuse: %v", msg)
-		}
-	}
+	daemon.EnableFuseDebug(opts.FuseDebug)
 
-	adopted := opts.fuseFD >= 0
+	adopted := opts.FuseFD >= 0
 	var (
 		endpointMounts []davfs.EndpointMount
 		engines        []*davfs.Engine
@@ -152,41 +137,10 @@ func run(args []string) int {
 		return 1
 	}
 
-	var (
-		conn     *fuse.Conn
-		j        *journal.Journal
-		restored *journal.State
-	)
-	if adopted {
-		conn, err = supervise.Adopt(opts.fuseFD, opts.fuseProto)
-		if err != nil {
-			glog.Errorf("%s: adopting /dev/fuse descriptor: %v", davfs.DaemonName, err)
-			return 1
-		}
-		if opts.journalFD >= 0 {
-			jfile := os.NewFile(uintptr(opts.journalFD), "journal")
-			jOpen, st, jerr := journal.Open(jfile)
-			if jerr != nil {
-				glog.Errorf("%s: opening journal: %v; continuing without table recovery", davfs.DaemonName, jerr)
-			} else {
-				j = jOpen
-				if len(st.Nodes) > 0 {
-					restored = &st
-				}
-			}
-		}
-	} else {
-		conn, err = fuse.Mount(mountpoint, mountOpts...)
-		if err != nil {
-			glog.Errorf("%s: mounting %s: %v", davfs.DaemonName, mountpoint, err)
-			return 1
-		}
-		<-conn.Ready
-		if err := conn.MountError; err != nil {
-			glog.Errorf("%s: mount error on %s: %v", davfs.DaemonName, mountpoint, err)
-			_ = conn.Close()
-			return 1
-		}
+	conn, j, restored, err := daemon.OpenConnection(davfs.DaemonName, mountpoint, mountOpts, opts.CommonOptions)
+	if err != nil {
+		glog.Errorf("%s: %v", davfs.DaemonName, err)
+		return 1
 	}
 	defer conn.Close()
 
@@ -196,28 +150,9 @@ func run(args []string) int {
 		CacheDir:        davconfig.DefaultCacheDir(),
 		Mounts:          endpointMounts,
 		Supervised:      adopted,
-		HangTimeout:     opts.hangTimeout,
+		HangTimeout:     opts.HangTimeout,
 	})
-	serveDone, err := ffs.Serve(conn, j, restored, adopted)
-	if err != nil {
-		glog.Errorf("%s: starting FUSE server: %v", davfs.DaemonName, err)
-		return 1
-	}
-
-	select {
-	case err := <-serveDone:
-		if err != nil {
-			glog.Errorf("%s: FUSE server stopped with error: %v", davfs.DaemonName, err)
-			return 1
-		}
-		return 0
-	case <-ctx.Done():
-		glog.Infof("%s: signal received; shutting down", davfs.DaemonName)
-		if !adopted {
-			_ = fuse.Unmount(mountpoint)
-		}
-		return 0
-	}
+	return daemon.ServeUntilExit(ctx, davfs.DaemonName, mountpoint, adopted, ffs, conn, j, restored)
 }
 
 func loadMountConfigs(opts *cliOptions, forceRO bool) ([]*davconfig.MountConfig, int) {
@@ -302,7 +237,7 @@ func initEndpointMount(opts *cliOptions, m *davconfig.MountConfig, adopted bool)
 		_ = store.Clear()
 	}
 	_ = store.SetCleanShutdown(false)
-	memBuf := cache.NewMemoryBuffers(m.MemoryBufferSize, m.MaxMemoryCacheSize, m.ReadAheadBuffers, opts.log.Debug)
+	memBuf := cache.NewMemoryBuffers(m.MemoryBufferSize, m.MaxMemoryCacheSize, m.ReadAheadBuffers, opts.Log.Debug)
 	eng := davfs.NewEngine(davfs.EngineOptions{
 		Mount:  m,
 		Store:  store,

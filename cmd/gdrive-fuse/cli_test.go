@@ -45,14 +45,14 @@ func TestParseCLIOptionsAndMultiLabels(t *testing.T) {
 	if opts.tokenHelper != "gcloud auth print-access-token" {
 		t.Errorf("tokenHelper = %q", opts.tokenHelper)
 	}
-	if opts.log.Verbosity != 2 || opts.log.StderrThreshold != "INFO" {
-		t.Errorf("log opts = %+v", opts.log)
+	if opts.Log.Verbosity != 2 || opts.Log.StderrThreshold != "INFO" {
+		t.Errorf("log opts = %+v", opts.Log)
 	}
 	if !opts.clearCache {
 		t.Errorf("expected clearCache=true")
 	}
-	if opts.hangTimeout != 45*time.Second {
-		t.Errorf("hangTimeout = %v, want 45s", opts.hangTimeout)
+	if opts.HangTimeout != 45*time.Second {
+		t.Errorf("hangTimeout = %v, want 45s", opts.HangTimeout)
 	}
 	if opts.mountpoint != "/home/filmil/g" {
 		t.Errorf("mountpoint = %q", opts.mountpoint)

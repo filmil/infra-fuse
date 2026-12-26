@@ -31,7 +31,7 @@ func TestParseCLIOptions(t *testing.T) {
 	if !reflect.DeepEqual(opts.accounts, []string{"personal", "work"}) {
 		t.Errorf("accounts = %v", opts.accounts)
 	}
-	if opts.cacheBackend != "snapshot" || opts.cacheLRUEntries != 4096 || opts.hangTimeout != 30*time.Second {
+	if opts.cacheBackend != "snapshot" || opts.cacheLRUEntries != 4096 || opts.HangTimeout != 30*time.Second {
 		t.Errorf("opts = %+v", opts)
 	}
 	mountOpts, ro := buildMountOptions(opts)
