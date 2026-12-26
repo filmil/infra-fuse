@@ -45,6 +45,13 @@ mount_subdir = "finance"
 (\code{-serviceaccountpath}, \code{-serviceaccountuser}), the GAE proxy
 flow, and external token helpers (\code{[auth] token\_helper} or
 \code{-token\_helper}).
+When \code{-headless} is set, or when no graphical display is available
+on Linux (\code{DISPLAY} and \code{WAYLAND\_DISPLAY} unset), login skips
+launching a browser and prints an authorization URL using the loopback
+redirect URI.
+Operators open that URL in a browser on another machine, approve access,
+and paste either the full redirected \code{127.0.0.1} callback URL or
+the raw authorization code back at the terminal prompt.
 After startup, the engine polls \code{changes.list} every
 \code{metadata\_cache\_time} seconds so unchanged directories stay
 cached without full re-listings.
