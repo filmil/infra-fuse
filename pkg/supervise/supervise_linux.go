@@ -70,13 +70,19 @@ func Run(ctx context.Context, cfg Config) int {
 		files = append(files, jfile)
 	}
 
-	childArgs := append(childFlags(c.Protocol(), jfile != nil), cfg.ChildArgs...)
-
 	self, err := os.Executable()
 	if err != nil {
 		glog.Errorf("%s: resolving executable: %v", name, err)
 		unmount(name, cfg.Mountpoint)
 		return 1
+	}
+
+	childArgs := append(childFlags(c.Protocol(), jfile != nil), cfg.ChildArgs...)
+	// When running via the multi-call infra-fuse binary (directly or through a
+	// symlink), os.Executable() resolves to infra-fuse, so prepend the daemon
+	// subcommand name so the respawned worker dispatches into the right daemon.
+	if filepath.Base(self) != name {
+		childArgs = append([]string{name}, childArgs...)
 	}
 
 	sigCtx, stopSig := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
