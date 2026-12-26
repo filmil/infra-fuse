@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package app
 
 import (
 	"bytes"
@@ -66,10 +66,10 @@ mount_subdir = "home-nas"
 }
 
 func TestVersionFlagAndMissingMountpoint(t *testing.T) {
-	if code := run([]string{"--logtostderr", "-version"}); code != 0 {
-		t.Fatalf("run(-version) = %d, want 0", code)
+	if code := Run([]string{"--logtostderr", "-version"}); code != 0 {
+		t.Fatalf("Run(-version) = %d, want 0", code)
 	}
-	if code := run([]string{}); code != 2 {
-		t.Fatalf("run() = %d, want 2", code)
+	if code := Run([]string{}); code != 2 {
+		t.Fatalf("Run() = %d, want 2", code)
 	}
 }

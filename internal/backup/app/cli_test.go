@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package app
 
 import (
 	"bytes"
@@ -42,11 +42,11 @@ func TestParseCLIFlags(t *testing.T) {
 }
 
 func TestVersionAndMissingMountpoint(t *testing.T) {
-	if code := run([]string{"-version"}); code != 0 {
-		t.Fatalf("run(-version) = %d, want 0", code)
+	if code := Run([]string{"-version"}); code != 0 {
+		t.Fatalf("Run(-version) = %d, want 0", code)
 	}
-	if code := run([]string{}); code != 2 {
-		t.Fatalf("run(empty) = %d, want 2", code)
+	if code := Run([]string{}); code != 2 {
+		t.Fatalf("Run(empty) = %d, want 2", code)
 	}
 	var stderr bytes.Buffer
 	_, err := parseCLI([]string{"-h"}, &stderr)

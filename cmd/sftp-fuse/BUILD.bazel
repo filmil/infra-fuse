@@ -1,39 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
 
 go_library(
     name = "sftp-fuse_lib",
-    srcs = [
-        "cli.go",
-        "main.go",
-    ],
+    srcs = ["main.go"],
     importpath = "github.com/filmil/infra-fuse/cmd/sftp-fuse",
     visibility = ["//visibility:private"],
-    deps = [
-        "//internal/sftp/client",
-        "//internal/sftp/config",
-        "//internal/sftp/fs",
-        "//pkg/daemon",
-        "//pkg/supervise",
-        "//third_party/fuse",
-        "@com_github_golang_glog//:glog",
-    ],
+    deps = ["//internal/sftp/app"],
 )
 
 go_binary(
     name = "sftp-fuse",
     embed = [":sftp-fuse_lib"],
     visibility = ["//visibility:public"],
-)
-
-go_test(
-    name = "sftp-fuse_test",
-    size = "small",
-    srcs = ["cli_test.go"],
-    embed = [":sftp-fuse_lib"],
-    deps = [
-        "//internal/sftp/config",
-        "//internal/sftp/sftptest",
-    ],
 )
