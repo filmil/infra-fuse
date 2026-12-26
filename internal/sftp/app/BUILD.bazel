@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "app",
+    srcs = [
+        "app.go",
+        "cli.go",
+    ],
+    importpath = "github.com/filmil/infra-fuse/internal/sftp/app",
+    visibility = ["//cmd:__subpackages__"],
+    deps = [
+        "//internal/sftp/client",
+        "//internal/sftp/config",
+        "//internal/sftp/fs",
+        "//pkg/daemon",
+        "//pkg/supervise",
+        "//third_party/fuse",
+        "@com_github_golang_glog//:glog",
+    ],
+)
+
+go_test(
+    name = "app_test",
+    srcs = ["cli_test.go"],
+    embed = [":app"],
+    deps = [
+        "//internal/sftp/config",
+        "//internal/sftp/sftptest",
+    ],
+)

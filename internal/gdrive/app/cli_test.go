@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package app
 
 import (
 	"bytes"
@@ -92,8 +92,8 @@ func TestResolveLabelsAutoDiscoversProfiles(t *testing.T) {
 }
 
 func TestVersionFlagExitsZero(t *testing.T) {
-	if code := run([]string{"-version"}); code != 0 {
-		t.Fatalf("run(-version) = %d, want 0", code)
+	if code := Run([]string{"-version"}); code != 0 {
+		t.Fatalf("Run(-version) = %d, want 0", code)
 	}
 }
 

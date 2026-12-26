@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package app
 
 import (
 	"bytes"
@@ -103,14 +103,14 @@ func TestLoadHostConfigsFromMultipleFilesAndXDGDir(t *testing.T) {
 }
 
 func TestVersionFlagExitsZero(t *testing.T) {
-	if code := run([]string{"-version"}); code != 0 {
-		t.Fatalf("run(-version) = %d, want 0", code)
+	if code := Run([]string{"-version"}); code != 0 {
+		t.Fatalf("Run(-version) = %d, want 0", code)
 	}
 }
 
 func TestMissingMountpointExitsTwo(t *testing.T) {
-	if code := run([]string{}); code != 2 {
-		t.Fatalf("run() = %d, want 2", code)
+	if code := Run([]string{}); code != 2 {
+		t.Fatalf("Run() = %d, want 2", code)
 	}
 }
 
@@ -145,15 +145,15 @@ func TestPreflightHostsRefusesStartWithoutSSHKey(t *testing.T) {
 		t.Fatalf("expected preflightHosts to fail when no SSH key is present")
 	}
 
-	// End-to-end run() refuses to start (exit 1) when login fails.
+	// End-to-end Run() refuses to start (exit 1) when login fails.
 	cfgFile := filepath.Join(t.TempDir(), "sftp.toml")
 	cfgBody := "[hosts.nokey]\nhostname = \"" + srv.Host + "\"\nport = 1\nuser = \"alice\"\nidentity_files = [\"/nonexistent/id_ed25519\"]\nstrict_host_key_checking = \"no\"\nconnect_timeout = \"1s\"\n"
 	if err := os.WriteFile(cfgFile, []byte(cfgBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mp := t.TempDir()
-	if code := run([]string{"-supervise=false", "-config", cfgFile, mp}); code != 1 {
-		t.Fatalf("run() without valid SSH login = %d, want 1", code)
+	if code := Run([]string{"-supervise=false", "-config", cfgFile, mp}); code != 1 {
+		t.Fatalf("Run() without valid SSH login = %d, want 1", code)
 	}
 }
 
@@ -183,13 +183,13 @@ func TestAdoptedWorkerSkipsMountpointStat(t *testing.T) {
 	if opts.FuseFD != 999 {
 		t.Fatalf("opts.FuseFD = %d, want 999", opts.FuseFD)
 	}
-	if code := run([]string{
+	if code := Run([]string{
 		"-supervise=false",
 		"-fuse_fd=999",
 		"-fuse_proto=badproto",
 		"-config", cfgFile,
 		nonexistentMP,
 	}); code != 1 {
-		t.Fatalf("run(adopted with bad proto) = %d, want 1", code)
+		t.Fatalf("Run(adopted with bad proto) = %d, want 1", code)
 	}
 }
