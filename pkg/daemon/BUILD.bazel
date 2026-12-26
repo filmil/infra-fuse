@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "daemon",
+    srcs = [
+        "cli.go",
+        "serve.go",
+    ],
+    importpath = "github.com/filmil/infra-fuse/pkg/daemon",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/journal",
+        "//pkg/logging",
+        "//pkg/supervise",
+        "//pkg/version",
+        "//third_party/fuse",
+        "@com_github_golang_glog//:glog",
+    ],
+)
+
+go_test(
+    name = "daemon_test",
+    srcs = ["daemon_test.go"],
+    embed = [":daemon"],
+)
