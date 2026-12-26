@@ -14,12 +14,9 @@ go_library(
     deps = [
         "//internal/cloud/client",
         "//internal/cloud/config",
+        "//internal/fusebase",
         "//internal/gdrive/cache",
-        "//pkg/journal",
         "//pkg/statusfs",
-        "//pkg/supervise",
-        "//third_party/fuse",
-        "//third_party/fuse/fs",
         "@com_github_golang_glog//:glog",
     ],
 )

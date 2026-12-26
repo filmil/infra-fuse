@@ -603,6 +603,14 @@ func (e *Engine) Mkdir(ctx context.Context, relPath string) (*cache.Resource, er
 	return inserted, nil
 }
 
+// ReadOnly reports whether this WebDAV mount is read-only.
+func (e *Engine) ReadOnly() bool { return e.mount.ReadOnly }
+
+// RemoveEntry deletes relPath via WebDAV DELETE and evicts cached state.
+func (e *Engine) RemoveEntry(ctx context.Context, relPath string, _ bool) error {
+	return e.Remove(ctx, relPath)
+}
+
 // Remove deletes relPath via WebDAV DELETE and evicts cached state.
 func (e *Engine) Remove(ctx context.Context, relPath string) error {
 	if e.mount.ReadOnly {

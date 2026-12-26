@@ -12,14 +12,11 @@ go_library(
     importpath = "github.com/filmil/infra-fuse/internal/webdav/fs",
     visibility = ["//visibility:public"],
     deps = [
+        "//internal/fusebase",
         "//internal/gdrive/cache",
         "//internal/webdav/client",
         "//internal/webdav/config",
-        "//pkg/journal",
         "//pkg/statusfs",
-        "//pkg/supervise",
-        "//third_party/fuse",
-        "//third_party/fuse/fs",
         "@com_github_golang_glog//:glog",
     ],
 )
