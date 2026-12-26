@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "fusebase",
+    srcs = ["fusebase.go"],
+    importpath = "github.com/filmil/infra-fuse/internal/fusebase",
+    visibility = ["//internal:__subpackages__"],
+    deps = [
+        "//internal/gdrive/cache",
+        "//pkg/journal",
+        "//pkg/supervise",
+        "//third_party/fuse",
+        "//third_party/fuse/fs",
+        "@com_github_golang_glog//:glog",
+    ],
+)
+
+go_test(
+    name = "fusebase_test",
+    srcs = ["fusebase_test.go"],
+    embed = [":fusebase"],
+    deps = [
+        "//third_party/fuse",
+    ],
+)
