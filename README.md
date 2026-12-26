@@ -24,6 +24,7 @@
 | `cloud-fuse` | `//cmd/cloud-fuse` | Multi-profile S3, Cloudflare R2, MinIO, and GCS object-storage FUSE daemon | `$XDG_CONFIG_HOME/infra-fuse/cloud/` |
 | `backup-fuse` | `//cmd/backup-fuse` | Read-only restic and borg backup repository FUSE daemon with backup health monitoring | `$XDG_CONFIG_HOME/infra-fuse/backup/` |
 | `webdav-fuse` | `//cmd/webdav-fuse` | Multi-endpoint fortified WebDAV FUSE daemon with Basic and Bearer authentication | `$XDG_CONFIG_HOME/infra-fuse/webdav/` |
+| `infra-fuse` | `//cmd/infra-fuse` | Multi-call binary bundling all six daemons (dispatches by `argv[0]` symlink or subcommand) | Per daemon above |
 
 ## Architecture
 
