@@ -28,11 +28,8 @@ import (
 	"github.com/filmil/infra-fuse/internal/gdrive/config"
 	"github.com/filmil/infra-fuse/internal/gdrive/driveapi"
 	gdrivefs "github.com/filmil/infra-fuse/internal/gdrive/fs"
-	"github.com/filmil/infra-fuse/pkg/journal"
-	"github.com/filmil/infra-fuse/pkg/logging"
+	"github.com/filmil/infra-fuse/pkg/daemon"
 	"github.com/filmil/infra-fuse/pkg/supervise"
-	"github.com/filmil/infra-fuse/pkg/version"
-	"github.com/filmil/infra-fuse/third_party/fuse"
 	"github.com/golang/glog"
 	"golang.org/x/oauth2"
 )
@@ -63,18 +60,8 @@ func run(args []string) int {
 		return 2
 	}
 
-	if opts.showVersion {
-		fmt.Print(version.String(gdrivefs.DaemonName))
-		return 0
-	}
-
-	// Short-lived probe subprocess spawned by the supervisor.
-	if supervise.HandleProbe(opts.fuseProbe) {
-		return 0
-	}
-	if err := logging.Configure(opts.log); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", gdrivefs.DaemonName, err)
-		return 2
+	if handled, code := daemon.HandleStartupFlags(gdrivefs.DaemonName, opts.CommonOptions); handled {
+		return code
 	}
 
 	mountOpts, forceRO := buildMountOptions(opts)
@@ -94,8 +81,8 @@ func run(args []string) int {
 			glog.Errorf("%s: resolving mountpoint %s: %v", gdrivefs.DaemonName, opts.mountpoint, err)
 			return 1
 		}
-		if opts.fuseFD < 0 {
-			if err := validateMountpoint(absMP); err != nil {
+		if opts.FuseFD < 0 {
+			if err := daemon.ValidateMountpoint(absMP); err != nil {
 				glog.Errorf("%s: %v", gdrivefs.DaemonName, err)
 				return 1
 			}
@@ -124,7 +111,7 @@ func run(args []string) int {
 
 	// Supervisor mode: verify credentials once for each account, clear cache
 	// if requested, then own /dev/fuse + memfd journal and supervise the worker.
-	if opts.supervise && opts.fuseFD < 0 {
+	if opts.Supervise && opts.FuseFD < 0 {
 		readyCount := 0
 		for _, pa := range accounts {
 			if _, err := pa.authMgr.EnsureAuthorized(ctx); err != nil {
@@ -158,19 +145,15 @@ func run(args []string) int {
 			DaemonName:   gdrivefs.DaemonName,
 			Mountpoint:   mountpoint,
 			MountOptions: mountOpts,
-			HangTimeout:  opts.hangTimeout,
+			HangTimeout:  opts.HangTimeout,
 			ChildArgs:    childArgs,
 		})
 	}
 
 	// Worker (adopted) or direct unsupervised serving mode.
-	if opts.fuseDebug {
-		fuse.Debug = func(msg any) {
-			glog.V(1).Infof("fuse: %v", msg)
-		}
-	}
+	daemon.EnableFuseDebug(opts.FuseDebug)
 
-	adopted := opts.fuseFD >= 0
+	adopted := opts.FuseFD >= 0
 	var (
 		accountMounts []gdrivefs.AccountMount
 		engines       []*gdrivefs.Engine
@@ -193,41 +176,10 @@ func run(args []string) int {
 		return 1
 	}
 
-	var (
-		conn     *fuse.Conn
-		j        *journal.Journal
-		restored *journal.State
-	)
-	if adopted {
-		conn, err = supervise.Adopt(opts.fuseFD, opts.fuseProto)
-		if err != nil {
-			glog.Errorf("%s: adopting /dev/fuse descriptor: %v", gdrivefs.DaemonName, err)
-			return 1
-		}
-		if opts.journalFD >= 0 {
-			jfile := os.NewFile(uintptr(opts.journalFD), "journal")
-			jOpen, st, jerr := journal.Open(jfile)
-			if jerr != nil {
-				glog.Errorf("%s: opening journal: %v; continuing without table recovery", gdrivefs.DaemonName, jerr)
-			} else {
-				j = jOpen
-				if len(st.Nodes) > 0 {
-					restored = &st
-				}
-			}
-		}
-	} else {
-		conn, err = fuse.Mount(mountpoint, mountOpts...)
-		if err != nil {
-			glog.Errorf("%s: mounting %s: %v", gdrivefs.DaemonName, mountpoint, err)
-			return 1
-		}
-		<-conn.Ready
-		if err := conn.MountError; err != nil {
-			glog.Errorf("%s: mount error on %s: %v", gdrivefs.DaemonName, mountpoint, err)
-			_ = conn.Close()
-			return 1
-		}
+	conn, j, restored, err := daemon.OpenConnection(gdrivefs.DaemonName, mountpoint, mountOpts, opts.CommonOptions)
+	if err != nil {
+		glog.Errorf("%s: %v", gdrivefs.DaemonName, err)
+		return 1
 	}
 	defer conn.Close()
 
@@ -248,28 +200,9 @@ func run(args []string) int {
 		CacheDir:        cacheRoot,
 		Accounts:        accountMounts,
 		Supervised:      adopted,
-		HangTimeout:     opts.hangTimeout,
+		HangTimeout:     opts.HangTimeout,
 	})
-	serveDone, err := ffs.Serve(conn, j, restored, adopted)
-	if err != nil {
-		glog.Errorf("%s: starting FUSE server: %v", gdrivefs.DaemonName, err)
-		return 1
-	}
-
-	select {
-	case err := <-serveDone:
-		if err != nil {
-			glog.Errorf("%s: FUSE server stopped with error: %v", gdrivefs.DaemonName, err)
-			return 1
-		}
-		return 0
-	case <-ctx.Done():
-		glog.Infof("%s: signal received; shutting down", gdrivefs.DaemonName)
-		if !adopted {
-			_ = fuse.Unmount(mountpoint)
-		}
-		return 0
-	}
+	return daemon.ServeUntilExit(ctx, gdrivefs.DaemonName, mountpoint, adopted, ffs, conn, j, restored)
 }
 
 func prepareAccounts(opts *cliOptions, forceRO bool) ([]*preparedAccount, int) {

@@ -49,11 +49,11 @@ func TestParseCLIOptionsAndMultiHosts(t *testing.T) {
 	if opts.strictHostKey != "accept-new" {
 		t.Errorf("strictHostKey = %q", opts.strictHostKey)
 	}
-	if opts.hangTimeout != 45*time.Second {
-		t.Errorf("hangTimeout = %v", opts.hangTimeout)
+	if opts.HangTimeout != 45*time.Second {
+		t.Errorf("hangTimeout = %v", opts.HangTimeout)
 	}
-	if !opts.log.Debug || opts.log.Verbosity != 2 || opts.log.StderrThreshold != "INFO" {
-		t.Errorf("log opts = %+v", opts.log)
+	if !opts.Log.Debug || opts.Log.Verbosity != 2 || opts.Log.StderrThreshold != "INFO" {
+		t.Errorf("log opts = %+v", opts.Log)
 	}
 	if opts.mountpoint != "/home/filmil/m" {
 		t.Errorf("mountpoint = %q", opts.mountpoint)
@@ -180,8 +180,8 @@ func TestAdoptedWorkerSkipsMountpointStat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseCLI: %v", err)
 	}
-	if opts.fuseFD != 999 {
-		t.Fatalf("opts.fuseFD = %d, want 999", opts.fuseFD)
+	if opts.FuseFD != 999 {
+		t.Fatalf("opts.FuseFD = %d, want 999", opts.FuseFD)
 	}
 	if code := run([]string{
 		"-supervise=false",

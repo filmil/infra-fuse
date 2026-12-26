@@ -6,23 +6,18 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"runtime"
 	"strings"
-	"time"
 
 	"github.com/filmil/infra-fuse/internal/gdrive/config"
-	"github.com/filmil/infra-fuse/pkg/logging"
+	"github.com/filmil/infra-fuse/pkg/daemon"
 	"github.com/filmil/infra-fuse/third_party/fuse"
 )
 
 // cliOptions holds parsed command-line arguments for gdrive-fuse.
 type cliOptions struct {
-	showVersion        bool
-	log                logging.Options
+	daemon.CommonOptions
 	verbose            bool
 	debug              bool
-	fuseDebug          bool
 	labels             []string
 	clientID           string
 	clientSecret       string
@@ -44,43 +39,20 @@ type cliOptions struct {
 	port               int
 	cacheBackend       string
 	cacheLRUEntries    int
-	mountOptsRaw       []string
 	mountpoint         string
-
-	// Fortified FUSE supervision options (matching filmil/upspin upspinfs).
-	supervise   bool
-	hangTimeout time.Duration
-	fuseFD      int
-	fuseProto   string
-	journalFD   int
-	fuseProbe   string
-}
-
-type multiStringFlag []string
-
-func (m *multiStringFlag) String() string { return strings.Join(*m, ",") }
-func (m *multiStringFlag) Set(v string) error {
-	*m = append(*m, v)
-	return nil
 }
 
 func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	opts := &cliOptions{
-		log:         logging.DefaultOptions(),
-		xdgBaseDir:  true,
-		supervise:   runtime.GOOS == "linux",
-		hangTimeout: time.Minute,
-		fuseFD:      -1,
-		journalFD:   -1,
+		CommonOptions: daemon.DefaultCommonOptions(),
+		xdgBaseDir:    true,
 	}
 
 	fs := flag.NewFlagSet("gdrive-fuse", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	var labelFlags multiStringFlag
-	fs.BoolVar(&opts.showVersion, "version", false, "show version and exit")
-	logging.RegisterFlags(fs, &opts.log)
-	fs.BoolVar(&opts.fuseDebug, "d", false, "enable FUSE protocol debug logging")
+	var labelFlags daemon.MultiStringFlag
+	daemon.RegisterCommonFlags(fs, &opts.CommonOptions, "comma-separated FUSE mount options (supports allow_other, nonempty, ro, default_permissions, gdfroot=<dir>)")
 	fs.Var(&labelFlags, "label", "account label or email under $XDG_CONFIG_HOME/gdfuse/<label> or ~/.gdfuse/<label> (repeatable or comma-separated; omit to auto-discover)")
 	fs.StringVar(&opts.clientID, "id", "", "OAuth2 client ID")
 	fs.StringVar(&opts.clientSecret, "secret", "", "OAuth2 client secret")
@@ -106,17 +78,6 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs.BoolVar(&multiThread, "m", true, "run in multi-threaded mode (default)")
 	fs.BoolVar(&singleThread, "s", false, "accepted for google-drive-ocamlfuse CLI compatibility")
 
-	var mountOpts multiStringFlag
-	fs.Var(&mountOpts, "o", "comma-separated FUSE mount options (supports allow_other, nonempty, ro, default_permissions, gdfroot=<dir>)")
-
-	// Fortification flags.
-	fs.BoolVar(&opts.supervise, "supervise", runtime.GOOS == "linux", "keep the mount alive across server crashes and hangs (Linux only, default on Linux)")
-	fs.DurationVar(&opts.hangTimeout, "hang_timeout", time.Minute, "with -supervise, restart server if probes stall while requests wait (0 disables)")
-	fs.IntVar(&opts.fuseFD, "fuse_fd", -1, "internal: inherited /dev/fuse file descriptor")
-	fs.StringVar(&opts.fuseProto, "fuse_proto", "", "internal: FUSE protocol version (Major.Minor)")
-	fs.IntVar(&opts.journalFD, "journal_fd", -1, "internal: inherited memfd journal file descriptor")
-	fs.StringVar(&opts.fuseProbe, "fuse_probe", "", "internal: stat path and exit")
-
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, "Usage: gdrive-fuse [options] [mountpoint]\n\n")
 		fmt.Fprintf(stderr, "Mounts one or more Google Drive accounts under [mountpoint]/<account>/,\n")
@@ -127,24 +88,13 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
-	if err := opts.log.Validate(); err != nil {
+	if err := opts.Log.Validate(); err != nil {
 		return nil, err
 	}
-	opts.debug = opts.log.Debug
-	opts.verbose = opts.log.Verbose || opts.log.Debug
-	opts.logTo = opts.log.LogTo
-	opts.mountOptsRaw = mountOpts
-
-	seen := make(map[string]bool)
-	for _, raw := range labelFlags {
-		for _, tok := range strings.Split(raw, ",") {
-			tok = strings.TrimSpace(tok)
-			if tok != "" && !seen[tok] {
-				seen[tok] = true
-				opts.labels = append(opts.labels, tok)
-			}
-		}
-	}
+	opts.debug = opts.Log.Debug
+	opts.verbose = opts.Log.Verbose || opts.Log.Debug
+	opts.logTo = opts.Log.LogTo
+	opts.labels = daemon.DedupeCSV(labelFlags)
 
 	if fs.NArg() > 1 {
 		return nil, fmt.Errorf("expected at most one positional mountpoint argument, got %d", fs.NArg())
@@ -154,7 +104,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	}
 
 	// Extract gdfroot=<dir> from -o options if provided.
-	for _, raw := range opts.mountOptsRaw {
+	for _, raw := range opts.MountOptsRaw {
 		for _, tok := range strings.Split(raw, ",") {
 			tok = strings.TrimSpace(tok)
 			if strings.HasPrefix(tok, "gdfroot=") {
@@ -181,43 +131,5 @@ func resolveLabels(opts *cliOptions) []string {
 
 // buildMountOptions translates -o mount options into third_party/fuse MountOptions.
 func buildMountOptions(opts *cliOptions) ([]fuse.MountOption, bool) {
-	mountOpts := []fuse.MountOption{
-		fuse.FSName("gdrive-fuse"),
-		fuse.Subtype("gdrive"),
-		fuse.VolumeName("gdrive-fuse"),
-		fuse.AsyncRead(),
-	}
-	readOnly := false
-	for _, raw := range opts.mountOptsRaw {
-		for _, tok := range strings.Split(raw, ",") {
-			tok = strings.TrimSpace(tok)
-			switch {
-			case tok == "", strings.HasPrefix(tok, "gdfroot="):
-				continue
-			case tok == "allow_other":
-				mountOpts = append(mountOpts, fuse.AllowOther())
-			case tok == "nonempty":
-				mountOpts = append(mountOpts, fuse.AllowNonEmptyMount())
-			case tok == "ro":
-				readOnly = true
-			case tok == "default_permissions":
-				mountOpts = append(mountOpts, fuse.DefaultPermissions())
-			}
-		}
-	}
-	if readOnly {
-		mountOpts = append(mountOpts, fuse.ReadOnly())
-	}
-	return mountOpts, readOnly
-}
-
-func validateMountpoint(p string) error {
-	info, err := os.Stat(p)
-	if err != nil {
-		return fmt.Errorf("mountpoint %s: %w", p, err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("mountpoint %s is not a directory", p)
-	}
-	return nil
+	return daemon.BuildMountOptions("gdrive-fuse", "gdrive", opts.MountOptsRaw, false)
 }

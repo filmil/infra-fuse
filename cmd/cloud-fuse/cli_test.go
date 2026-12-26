@@ -32,7 +32,7 @@ func TestParseCLIOptions(t *testing.T) {
 	if !reflect.DeepEqual(opts.profiles, []string{"r2", "gcs"}) {
 		t.Errorf("profiles = %v", opts.profiles)
 	}
-	if opts.cacheBackend != "sqlite-lru" || opts.hangTimeout != 45*time.Second || opts.log.Verbosity != 2 {
+	if opts.cacheBackend != "sqlite-lru" || opts.HangTimeout != 45*time.Second || opts.Log.Verbosity != 2 {
 		t.Errorf("opts = %+v", opts)
 	}
 	mountOpts, ro := buildMountOptions(opts)

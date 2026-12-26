@@ -32,7 +32,7 @@ func TestParseCLIOptions(t *testing.T) {
 	if !reflect.DeepEqual(opts.mounts, []string{"nas", "nextcloud"}) {
 		t.Errorf("mounts = %v", opts.mounts)
 	}
-	if opts.cacheBackend != "snapshot" || opts.hangTimeout != 30*time.Second || opts.log.Verbosity != 2 {
+	if opts.cacheBackend != "snapshot" || opts.HangTimeout != 30*time.Second || opts.Log.Verbosity != 2 {
 		t.Errorf("opts = %+v", opts)
 	}
 	mountOpts, ro := buildMountOptions(opts)
