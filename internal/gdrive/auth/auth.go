@@ -54,8 +54,13 @@ type Options struct {
 	// AccountLabel identifies the account passed to external token helpers via
 	// the INFRA_FUSE_ACCOUNT environment variable.
 	AccountLabel string
-	// Headless prints the authorization URL and reads the code from Stdin.
+	// Headless prints the authorization URL and reads the code (or full
+	// redirected callback URL) from Stdin without launching a browser.
 	Headless bool
+	// HeadlessEnv reports whether the current process has no graphical display
+	// (defaults to checking DISPLAY and WAYLAND_DISPLAY on Linux). When true and
+	// Browser is empty, interactive flows use headless mode automatically.
+	HeadlessEnv func() bool
 	// Device enables the OAuth2 device authorization grant flow.
 	Device bool
 	// Browser overrides the browser executable launched during desktop OAuth.
@@ -92,6 +97,9 @@ func NewManager(opts Options) *Manager {
 	}
 	if opts.OpenBrowser == nil {
 		opts.OpenBrowser = defaultOpenBrowser
+	}
+	if opts.HeadlessEnv == nil {
+		opts.HeadlessEnv = defaultIsHeadlessEnv
 	}
 	if opts.Endpoint.AuthURL == "" {
 		opts.Endpoint = google.Endpoint
@@ -249,6 +257,10 @@ func (m *Manager) withHTTPClient(ctx context.Context) context.Context {
 	return ctx
 }
 
+func (m *Manager) useHeadless() bool {
+	return m.opts.Headless || (m.opts.Browser == "" && m.opts.HeadlessEnv())
+}
+
 func (m *Manager) oauth2Config() *oauth2.Config {
 	cfg := m.opts.Config
 	port := cfg.OAuth2LoopbackPort
@@ -260,7 +272,7 @@ func (m *Manager) oauth2Config() *oauth2.Config {
 	}
 	redirectURI := cfg.RedirectURI
 	if redirectURI == "" {
-		if cfg.OAuth2Loopback && !m.opts.Headless {
+		if cfg.OAuth2Loopback {
 			redirectURI = fmt.Sprintf("http://127.0.0.1:%d/oauth2callback", port)
 		} else {
 			redirectURI = "urn:ietf:wg:oauth:2.0:oob"
@@ -313,24 +325,27 @@ func (m *Manager) serviceAccountTokenSource(ctx context.Context) (oauth2.TokenSo
 }
 
 func (m *Manager) runAuthCodeFlow(ctx context.Context, oauthCfg *oauth2.Config) (*oauth2.Token, error) {
-	code := strings.TrimSpace(m.opts.Config.VerificationCode)
-	if code == "" {
+	var (
+		code string
+		err  error
+	)
+	if raw := strings.TrimSpace(m.opts.Config.VerificationCode); raw != "" {
+		code, err = extractAuthCode(raw)
+		if err != nil {
+			return nil, err
+		}
+	} else {
 		authURL := oauthCfg.AuthCodeURL("state", oauth2.AccessTypeOffline, oauth2.ApprovalForce)
-		if !m.opts.Headless && m.opts.Config.OAuth2Loopback && strings.HasPrefix(oauthCfg.RedirectURL, "http://127.0.0.1:") {
-			var err error
+		if !m.useHeadless() && m.opts.Config.OAuth2Loopback && strings.HasPrefix(oauthCfg.RedirectURL, "http://127.0.0.1:") {
 			code, err = m.captureLoopbackCode(ctx, oauthCfg.RedirectURL, authURL)
 			if err != nil {
 				return nil, err
 			}
 		} else {
-			fmt.Fprintf(m.opts.Stdout, "Please, open the following URL in a web browser: %s\n", authURL)
-			fmt.Fprint(m.opts.Stdout, "Please enter the verification code: ")
-			reader := bufio.NewReader(m.opts.Stdin)
-			line, err := reader.ReadString('\n')
-			if err != nil && !errors.Is(err, io.EOF) {
-				return nil, fmt.Errorf("auth: reading verification code: %w", err)
+			code, err = m.promptForCode(authURL, oauthCfg.RedirectURL)
+			if err != nil {
+				return nil, err
 			}
-			code = strings.TrimSpace(line)
 		}
 	}
 	if code == "" {
@@ -342,6 +357,62 @@ func (m *Manager) runAuthCodeFlow(ctx context.Context, oauthCfg *oauth2.Config) 
 	}
 	fmt.Fprintln(m.opts.Stdout, "Access token retrieved correctly.")
 	return tok, nil
+}
+
+func (m *Manager) promptForCode(authURL, redirectURI string) (string, error) {
+	fmt.Fprintf(m.opts.Stdout, "Please open the following URL in a web browser on any machine:\n  %s\n\n", authURL)
+	if strings.HasPrefix(redirectURI, "http://127.0.0.1:") || strings.HasPrefix(redirectURI, "http://localhost:") {
+		fmt.Fprintln(m.opts.Stdout, "After approving access, the browser will redirect to a localhost URL (a connection-refused page is expected on a remote machine).")
+		fmt.Fprint(m.opts.Stdout, "Paste the full redirected URL or the authorization code: ")
+	} else {
+		fmt.Fprint(m.opts.Stdout, "Please enter the verification code: ")
+	}
+	reader := bufio.NewReader(m.opts.Stdin)
+	line, err := reader.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("auth: reading verification code: %w", err)
+	}
+	return extractAuthCode(line)
+}
+
+// extractAuthCode extracts an OAuth2 authorization code from either a full
+// redirected callback URL (such as "http://127.0.0.1:8080/oauth2callback?code=..."),
+// a query string containing "code=...", or a raw authorization code.
+func extractAuthCode(input string) (string, error) {
+	s := strings.TrimSpace(input)
+	if s == "" {
+		return "", errors.New("auth: empty verification code")
+	}
+	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return "", fmt.Errorf("auth: parsing redirect URL: %w", err)
+		}
+		q := u.Query()
+		if errParam := strings.TrimSpace(q.Get("error")); errParam != "" {
+			if desc := strings.TrimSpace(q.Get("error_description")); desc != "" {
+				return "", fmt.Errorf("auth: OAuth2 error: %s (%s)", errParam, desc)
+			}
+			return "", fmt.Errorf("auth: OAuth2 error: %s", errParam)
+		}
+		code := strings.TrimSpace(q.Get("code"))
+		if code == "" {
+			return "", errors.New("auth: redirect URL does not contain a code query parameter")
+		}
+		return code, nil
+	}
+	if strings.HasPrefix(s, "code=") || strings.Contains(s, "&code=") || strings.HasPrefix(s, "?code=") {
+		q, err := url.ParseQuery(strings.TrimPrefix(s, "?"))
+		if err == nil {
+			if errParam := strings.TrimSpace(q.Get("error")); errParam != "" {
+				return "", fmt.Errorf("auth: OAuth2 error: %s", errParam)
+			}
+			if code := strings.TrimSpace(q.Get("code")); code != "" {
+				return code, nil
+			}
+		}
+	}
+	return s, nil
 }
 
 func (m *Manager) captureLoopbackCode(ctx context.Context, redirectURI, authURL string) (string, error) {
@@ -400,7 +471,8 @@ func (m *Manager) captureLoopbackCode(ctx context.Context, redirectURI, authURL 
 
 	fmt.Fprintf(m.opts.Stdout, "Opening authorization URL: %s\n", authURL)
 	if err := m.opts.OpenBrowser(m.opts.Browser, authURL); err != nil {
-		glog.Warningf("auth: could not launch browser automatically (%v); open the URL above manually", err)
+		glog.Warningf("auth: could not launch browser automatically (%v); falling back to headless code entry", err)
+		return m.promptForCode(authURL, redirectURI)
 	}
 
 	timer := time.NewTimer(5 * time.Minute)
@@ -486,7 +558,7 @@ func (m *Manager) runGAEProxyFlow(ctx context.Context) error {
 	base := strings.TrimRight(m.opts.GAEProxyURL, "/")
 	authURL := fmt.Sprintf("%s/oauth2callback?%s", base, url.Values{"requestid": {requestID}}.Encode())
 
-	if m.opts.Headless {
+	if m.useHeadless() {
 		fmt.Fprintf(m.opts.Stdout, "Please, open the following URL in a web browser: %s\n", authURL)
 	} else {
 		fmt.Fprintf(m.opts.Stdout, "Opening authorization URL: %s\n", authURL)
@@ -626,14 +698,26 @@ func isGAEProxyMode(cfg *config.Config) bool {
 	return cfg.ClientID == "" && cfg.ClientSecret == ""
 }
 
+func defaultIsHeadlessEnv() bool {
+	if runtime.GOOS == "linux" {
+		return os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
+	}
+	return false
+}
+
 func defaultOpenBrowser(browser, targetURL string) error {
 	var candidates []string
 	if browser != "" {
 		candidates = []string{browser}
-	} else if runtime.GOOS == "darwin" {
-		candidates = []string{"open"}
 	} else {
-		candidates = []string{"xdg-open", "firefox", "google-chrome", "chromium-browser"}
+		if defaultIsHeadlessEnv() {
+			return errors.New("no graphical display available (DISPLAY and WAYLAND_DISPLAY are unset)")
+		}
+		if runtime.GOOS == "darwin" {
+			candidates = []string{"open"}
+		} else {
+			candidates = []string{"xdg-open", "firefox", "google-chrome", "chromium-browser"}
+		}
 	}
 	for _, cmd := range candidates {
 		path, err := exec.LookPath(cmd)

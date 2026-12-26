@@ -85,7 +85,7 @@ func parseCLI(args []string, stderr io.Writer) (*cliOptions, error) {
 	fs.StringVar(&opts.clientID, "id", "", "OAuth2 client ID")
 	fs.StringVar(&opts.clientSecret, "secret", "", "OAuth2 client secret")
 	fs.BoolVar(&opts.clearCache, "cc", false, "clear local cache before mounting")
-	fs.BoolVar(&opts.headless, "headless", false, "enable headless OAuth2 authorization")
+	fs.BoolVar(&opts.headless, "headless", false, "enable headless OAuth2 authorization (print URL and read redirected URL or code from stdin)")
 	fs.BoolVar(&opts.skipTrash, "skiptrash", false, "permanently delete files on unlink/rmdir instead of trashing")
 	fs.StringVar(&opts.configPath, "config", "", "custom config file path (single-account or multi-account TOML)")
 	fs.BoolVar(&opts.xdgBaseDir, "xdgbd", true, "use XDG Base Directory paths by default (set -xdgbd=false for ~/.gdfuse)")
