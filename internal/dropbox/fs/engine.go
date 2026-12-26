@@ -699,6 +699,14 @@ func (e *Engine) Mkdir(ctx context.Context, logicalPath string) (*cache.Resource
 	return inserted, nil
 }
 
+// ReadOnly reports whether this Dropbox account is mounted read-only.
+func (e *Engine) ReadOnly() bool { return e.acct.ReadOnly }
+
+// RemoveEntry deletes a file or folder on Dropbox and evicts it from the cache.
+func (e *Engine) RemoveEntry(ctx context.Context, logicalPath string, _ bool) error {
+	return e.Remove(ctx, logicalPath)
+}
+
 // Remove deletes a file or folder on Dropbox and evicts it from the cache.
 func (e *Engine) Remove(ctx context.Context, logicalPath string) error {
 	if e.acct.ReadOnly {

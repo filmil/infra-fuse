@@ -813,6 +813,14 @@ func (e *Engine) Mkdir(ctx context.Context, relPath string) (*cache.Resource, er
 	return ins, nil
 }
 
+// ReadOnly reports whether this profile is mounted read-only.
+func (e *Engine) ReadOnly() bool { return e.profile.ReadOnly }
+
+// RemoveEntry deletes an object or directory marker from the bucket.
+func (e *Engine) RemoveEntry(ctx context.Context, relPath string, isDir bool) error {
+	return e.Remove(ctx, relPath, isDir)
+}
+
 // Remove deletes an object or directory marker from the bucket.
 func (e *Engine) Remove(ctx context.Context, relPath string, isDir bool) error {
 	if e.profile.ReadOnly {
