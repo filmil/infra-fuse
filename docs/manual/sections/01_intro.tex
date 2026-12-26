@@ -29,6 +29,10 @@ Each binary mounts multiple accounts, hosts, endpoints, profiles, or
 repositories under a single root mount point.
 All six programs build hermetically in Go with Bazel and require no host
 C compiler.
+A single multi-call binary, \code{infra-fuse} (\code{//cmd/infra-fuse}),
+also bundles all six daemons into one executable and dispatches either
+by \code{argv[0]} symlink name or by subcommand (such as
+\code{infra-fuse gdrive}).
 
 \begin{table*}[t]
 \centering
