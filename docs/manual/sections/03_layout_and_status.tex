@@ -47,7 +47,10 @@ Every daemon serves three kinds of files inside \code{.status/}:
 \begin{enumerate}
 \item \code{.status/daemon}: key-value lines reporting daemon name,
   release version, git commit SHA, worker PID, uptime, supervision mode,
-  mount point, \code{hang\_timeout}, and \code{fuse\_control\_path}.
+  mount point, \code{cache\_dir}, \code{hang\_timeout}, and
+  \code{fuse\_control\_path}.
+  Daemons that cache only in memory, such as \code{sftp-fuse}, report
+  \code{cache\_dir} as \code{none}.
 \item \code{.status/<plural>}: a tab-separated summary table
   (\code{accounts}, \code{hosts}, \code{endpoints}, \code{profiles}, or
   \code{repos}) for shell scripts and monitoring tools.
@@ -69,6 +72,7 @@ pid: 18421
 mode: supervised
 mountpoint: /home/alex/m
 fuse_control_path: /sys/fs/fuse/connections/49
+cache_dir: none
 hang_timeout: 1m0s
 \end{lstlisting}
 
