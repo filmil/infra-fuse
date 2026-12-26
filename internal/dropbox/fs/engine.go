@@ -2,7 +2,7 @@
 
 // Package fs implements the fortified multi-account FUSE filesystem for
 // dropbox-fuse, reusing the shared swappable metadata cache, LRU disk cache,
-// and streaming memory buffer pool from internal/gdrive/cache.
+// and streaming memory buffer pool from pkg/cache.
 package fs
 
 import (
@@ -22,7 +22,7 @@ import (
 
 	"github.com/filmil/infra-fuse/internal/dropbox/api"
 	"github.com/filmil/infra-fuse/internal/dropbox/config"
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	"github.com/golang/glog"
 )
 

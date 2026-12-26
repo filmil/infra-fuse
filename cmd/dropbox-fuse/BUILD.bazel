@@ -14,7 +14,7 @@ go_library(
         "//internal/dropbox/api",
         "//internal/dropbox/config",
         "//internal/dropbox/fs",
-        "//internal/gdrive/cache",
+        "//pkg/cache",
         "//pkg/daemon",
         "//pkg/supervise",
         "//third_party/fuse",

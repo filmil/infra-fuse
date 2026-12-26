@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	davclient "github.com/filmil/infra-fuse/internal/webdav/client"
 	"github.com/filmil/infra-fuse/internal/webdav/config"
 	"github.com/golang/glog"

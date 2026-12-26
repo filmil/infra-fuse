@@ -12,7 +12,7 @@ go_library(
     visibility = ["//visibility:private"],
     deps = [
         "//internal/gdrive/auth",
-        "//internal/gdrive/cache",
+        "//pkg/cache",
         "//internal/gdrive/config",
         "//internal/gdrive/driveapi",
         "//internal/gdrive/fs",

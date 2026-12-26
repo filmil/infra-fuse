@@ -12,7 +12,7 @@ go_library(
     importpath = "github.com/filmil/infra-fuse/internal/gdrive/fs",
     visibility = ["//visibility:public"],
     deps = [
-        "//internal/gdrive/cache",
+        "//pkg/cache",
         "//internal/gdrive/config",
         "//internal/gdrive/driveapi",
         "//pkg/journal",
@@ -33,7 +33,7 @@ go_test(
     ],
     embed = [":fs"],
     deps = [
-        "//internal/gdrive/cache",
+        "//pkg/cache",
         "//internal/gdrive/config",
         "//internal/gdrive/driveapi",
     ] + select({

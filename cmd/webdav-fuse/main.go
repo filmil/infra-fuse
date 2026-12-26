@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	davclient "github.com/filmil/infra-fuse/internal/webdav/client"
 	davconfig "github.com/filmil/infra-fuse/internal/webdav/config"
 	davfs "github.com/filmil/infra-fuse/internal/webdav/fs"

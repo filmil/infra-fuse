@@ -24,7 +24,7 @@ import (
 
 	cloudclient "github.com/filmil/infra-fuse/internal/cloud/client"
 	"github.com/filmil/infra-fuse/internal/cloud/config"
-	"github.com/filmil/infra-fuse/internal/gdrive/cache"
+	"github.com/filmil/infra-fuse/pkg/cache"
 	"github.com/golang/glog"
 )
 
