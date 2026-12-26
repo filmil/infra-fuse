@@ -141,3 +141,25 @@ sh_test(
     ],
     data = ["@infra_fuse//cmd/webdav-fuse"],
 )
+
+sh_test(
+    name = "infra_fuse_version_test",
+    size = "small",
+    srcs = ["version_test.sh"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/infra-fuse)",
+        "infra-fuse",
+    ],
+    data = ["@infra_fuse//cmd/infra-fuse"],
+)
+
+sh_test(
+    name = "infra_fuse_glog_flags_test",
+    size = "small",
+    srcs = ["glog_flags_test.sh"],
+    args = [
+        "$(rootpath @infra_fuse//cmd/infra-fuse)",
+        "infra-fuse",
+    ],
+    data = ["@infra_fuse//cmd/infra-fuse"],
+)
