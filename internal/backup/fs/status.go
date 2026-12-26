@@ -42,9 +42,11 @@ type RepoMount struct {
 type MultiOptions struct {
 	Mountpoint      string
 	FuseControlPath string
-	Repos           []RepoMount
-	Supervised      bool
-	HangTimeout     time.Duration
+	// CacheDir records the daemon's base cache directory reported in .status/daemon.
+	CacheDir    string
+	Repos       []RepoMount
+	Supervised  bool
+	HangTimeout time.Duration
 }
 
 func (f *FuseFS) renderDaemonStatus() []byte {
@@ -70,6 +72,11 @@ func (f *FuseFS) renderDaemonStatus() []byte {
 	if f.opts.FuseControlPath != "" {
 		fmt.Fprintf(&b, "fuse_control_path: %s\n", f.opts.FuseControlPath)
 	}
+	cacheDir := f.opts.CacheDir
+	if cacheDir == "" {
+		cacheDir = "none"
+	}
+	fmt.Fprintf(&b, "cache_dir: %s\n", cacheDir)
 	fmt.Fprintf(&b, "repos_total: %d\n", len(f.repos))
 	fmt.Fprintf(&b, "repos_ready: %d\n", ready)
 	fmt.Fprintf(&b, "hang_timeout: %s\n", f.opts.HangTimeout)

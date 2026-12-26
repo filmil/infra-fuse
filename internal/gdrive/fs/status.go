@@ -49,6 +49,8 @@ type MultiOptions struct {
 	// FuseControlPath is the kernel fusectl control directory path for this
 	// mount (such as "/sys/fs/fuse/connections/42"), or empty when unavailable.
 	FuseControlPath string
+	// CacheDir records the daemon's base cache directory reported in .status/daemon.
+	CacheDir string
 	// Accounts lists all accounts exposed as top-level directories under Mountpoint.
 	Accounts []AccountMount
 	// Supervised reports whether the serving process runs under pkg/supervise.
@@ -164,6 +166,11 @@ func (f *FuseFS) renderDaemonStatus() []byte {
 	fmt.Fprintf(&b, "mode=%s\n", mode)
 	fmt.Fprintf(&b, "mountpoint=%s\n", f.mountpoint)
 	fmt.Fprintf(&b, "fuse_control_path=%s\n", f.fuseControlPath)
+	cacheDir := f.cacheDir
+	if cacheDir == "" {
+		cacheDir = "none"
+	}
+	fmt.Fprintf(&b, "cache_dir=%s\n", cacheDir)
 	fmt.Fprintf(&b, "started_at=%s\n", f.startedAt.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "uptime=%s\n", uptime)
 	fmt.Fprintf(&b, "hang_timeout=%s\n", f.hangTimeout)

@@ -234,9 +234,18 @@ func run(args []string) int {
 	for _, eng := range engines {
 		eng.StartBackgroundServices(ctx)
 	}
+	cacheRoot := config.XDGCacheRoot()
+	if !opts.xdgBaseDir {
+		if opts.baseDir != "" {
+			cacheRoot = opts.baseDir
+		} else if home, err := os.UserHomeDir(); err == nil {
+			cacheRoot = filepath.Join(home, ".gdfuse")
+		}
+	}
 	ffs := gdrivefs.NewMultiFuseFS(gdrivefs.MultiOptions{
 		Mountpoint:      mountpoint,
 		FuseControlPath: supervise.ConnectionPath(mountpoint),
+		CacheDir:        cacheRoot,
 		Accounts:        accountMounts,
 		Supervised:      adopted,
 		HangTimeout:     opts.hangTimeout,

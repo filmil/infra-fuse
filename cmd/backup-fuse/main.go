@@ -185,6 +185,7 @@ func run(args []string) int {
 	ffs := backupfs.NewMultiFuseFS(backupfs.MultiOptions{
 		Mountpoint:      mountpoint,
 		FuseControlPath: supervise.ConnectionPath(mountpoint),
+		CacheDir:        backupconfig.DefaultCacheDir(),
 		Repos:           repoMounts,
 		Supervised:      adopted,
 		HangTimeout:     opts.hangTimeout,

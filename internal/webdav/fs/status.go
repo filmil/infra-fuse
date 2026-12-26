@@ -41,11 +41,13 @@ type EndpointMount struct {
 type MultiOptions struct {
 	Mountpoint      string
 	FuseControlPath string
-	Mounts          []EndpointMount
-	Supervised      bool
-	HangTimeout     time.Duration
-	UID             uint32
-	GID             uint32
+	// CacheDir records the daemon's base cache directory reported in .status/daemon.
+	CacheDir    string
+	Mounts      []EndpointMount
+	Supervised  bool
+	HangTimeout time.Duration
+	UID         uint32
+	GID         uint32
 }
 
 func (f *FuseFS) sortedMountNames() []string {
@@ -121,6 +123,11 @@ func (f *FuseFS) renderDaemonStatus() []byte {
 	if f.fuseControlPath != "" {
 		fmt.Fprintf(&b, "fuse_control_path: %s\n", f.fuseControlPath)
 	}
+	cacheDir := f.cacheDir
+	if cacheDir == "" {
+		cacheDir = "none"
+	}
+	fmt.Fprintf(&b, "cache_dir: %s\n", cacheDir)
 	fmt.Fprintf(&b, "started_at: %s\n", f.startedAt.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "uptime_seconds: %d\n", int64(time.Since(f.startedAt).Seconds()))
 	fmt.Fprintf(&b, "hang_timeout: %s\n", f.hangTimeout)
