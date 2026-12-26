@@ -80,19 +80,11 @@ func (b *sqliteLRUBackend) initState() error {
 		b.nextUpID = maxUpID.Int64
 	}
 
-	var m Metadata
-	var clean sql.NullInt64
-	err := b.db.QueryRow(`SELECT display_name, storage_quota_limit, storage_quota_usage,
-		start_page_token, cache_size, last_update, clean_shutdown FROM metadata WHERE id = 1`).Scan(
-		&m.DisplayName, &m.StorageQuotaLimit, &m.StorageQuotaUsage,
-		&m.StartPageToken, &m.CacheSize, &m.LastUpdate, &clean,
-	)
-	if err == nil {
-		m.CleanShutdown = !clean.Valid || clean.Int64 != 0
-		b.metadata = &m
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	m, err := loadMetadataRow(b.db)
+	if err != nil {
 		return err
 	}
+	b.metadata = m
 	return nil
 }
 
@@ -164,18 +156,7 @@ func (b *sqliteLRUBackend) lruClearLocked() {
 }
 
 func (b *sqliteLRUBackend) persistMetadataLocked() error {
-	if b.metadata == nil {
-		_, err := b.db.Exec(`DELETE FROM metadata WHERE id = 1`)
-		return err
-	}
-	_, err := b.db.Exec(`INSERT OR REPLACE INTO metadata (
-		id, display_name, storage_quota_limit, storage_quota_usage,
-		start_page_token, cache_size, last_update, clean_shutdown
-	) VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
-		b.metadata.DisplayName, b.metadata.StorageQuotaLimit, b.metadata.StorageQuotaUsage,
-		b.metadata.StartPageToken, b.metadata.CacheSize, b.metadata.LastUpdate, boolInt(b.metadata.CleanShutdown),
-	)
-	return err
+	return upsertMetadataRow(b.db, b.metadata)
 }
 
 func (b *sqliteLRUBackend) Flush() error {
@@ -201,7 +182,7 @@ func (b *sqliteLRUBackend) Close() error {
 func (b *sqliteLRUBackend) ClearMetadata() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, err := b.db.Exec(`DELETE FROM resource; DELETE FROM metadata; DELETE FROM upload_queue;`); err != nil {
+	if _, err := b.db.Exec(clearAllTablesSQL); err != nil {
 		return err
 	}
 	b.lruClearLocked()

@@ -10,6 +10,7 @@ go_library(
         "backend_sqlite_lru.go",
         "buffers.go",
         "memindex.go",
+        "sqlite_common.go",
         "store.go",
         "types.go",
     ],
