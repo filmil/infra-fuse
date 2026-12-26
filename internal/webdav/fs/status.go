@@ -4,12 +4,11 @@ package fs
 
 import (
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/filmil/infra-fuse/pkg/version"
+	"github.com/filmil/infra-fuse/pkg/statusfs"
 )
 
 const (
@@ -109,30 +108,18 @@ func (f *FuseFS) renderRootAgents() []byte {
 }
 
 func (f *FuseFS) renderDaemonStatus() []byte {
-	mode := "direct"
-	if f.supervised {
-		mode = "supervised"
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "daemon: %s\n", DaemonName)
-	fmt.Fprintf(&b, "version: %s\n", version.Release)
-	fmt.Fprintf(&b, "commit: %s\n", version.GitSHA)
-	fmt.Fprintf(&b, "pid: %d\n", os.Getpid())
-	fmt.Fprintf(&b, "mode: %s\n", mode)
-	fmt.Fprintf(&b, "mountpoint: %s\n", f.mountpoint)
-	if f.fuseControlPath != "" {
-		fmt.Fprintf(&b, "fuse_control_path: %s\n", f.fuseControlPath)
-	}
-	cacheDir := f.cacheDir
-	if cacheDir == "" {
-		cacheDir = "none"
-	}
-	fmt.Fprintf(&b, "cache_dir: %s\n", cacheDir)
-	fmt.Fprintf(&b, "started_at: %s\n", f.startedAt.UTC().Format(time.RFC3339))
-	fmt.Fprintf(&b, "uptime_seconds: %d\n", int64(time.Since(f.startedAt).Seconds()))
-	fmt.Fprintf(&b, "hang_timeout: %s\n", f.hangTimeout)
-	fmt.Fprintf(&b, "mounts: %d\n", len(f.mounts))
-	return []byte(b.String())
+	return statusfs.RenderDaemonStatus(statusfs.DaemonInfo{
+		Daemon:                   DaemonName,
+		Format:                   statusfs.FormatColon,
+		Supervised:               f.supervised,
+		Mountpoint:               f.mountpoint,
+		FuseControlPath:          f.fuseControlPath,
+		OmitEmptyFuseControlPath: true,
+		CacheDir:                 f.cacheDir,
+		StartedAt:                f.startedAt,
+		HangTimeout:              f.hangTimeout,
+		Extra:                    []statusfs.Field{{Key: "mounts", Value: fmt.Sprintf("%d", len(f.mounts))}},
+	})
 }
 
 func (f *FuseFS) renderMountsStatus() []byte {

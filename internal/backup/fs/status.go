@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/filmil/infra-fuse/pkg/version"
+	"github.com/filmil/infra-fuse/pkg/statusfs"
 	"github.com/filmil/infra-fuse/third_party/fuse"
 	fusefs "github.com/filmil/infra-fuse/third_party/fuse/fs"
 )
@@ -50,37 +50,29 @@ type MultiOptions struct {
 }
 
 func (f *FuseFS) renderDaemonStatus() []byte {
-	mode := "standalone"
-	if f.opts.Supervised {
-		mode = "supervised"
-	}
 	ready := 0
 	for _, r := range f.repos {
 		if r.Engine != nil && r.InitError == "" {
 			ready++
 		}
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "daemon: %s\n", DaemonName)
-	fmt.Fprintf(&b, "version: %s\n", version.Release)
-	fmt.Fprintf(&b, "git_sha: %s\n", version.GitSHA)
-	fmt.Fprintf(&b, "pid: %d\n", os.Getpid())
-	fmt.Fprintf(&b, "uptime: %s\n", time.Since(f.startTime).Truncate(time.Second))
-	fmt.Fprintf(&b, "mode: %s\n", mode)
-	fmt.Fprintf(&b, "read_only: true\n")
-	fmt.Fprintf(&b, "mountpoint: %s\n", f.opts.Mountpoint)
-	if f.opts.FuseControlPath != "" {
-		fmt.Fprintf(&b, "fuse_control_path: %s\n", f.opts.FuseControlPath)
-	}
-	cacheDir := f.opts.CacheDir
-	if cacheDir == "" {
-		cacheDir = "none"
-	}
-	fmt.Fprintf(&b, "cache_dir: %s\n", cacheDir)
-	fmt.Fprintf(&b, "repos_total: %d\n", len(f.repos))
-	fmt.Fprintf(&b, "repos_ready: %d\n", ready)
-	fmt.Fprintf(&b, "hang_timeout: %s\n", f.opts.HangTimeout)
-	return []byte(b.String())
+	return statusfs.RenderDaemonStatus(statusfs.DaemonInfo{
+		Daemon:                   DaemonName,
+		Format:                   statusfs.FormatColon,
+		Supervised:               f.opts.Supervised,
+		StandaloneMode:           "standalone",
+		Mountpoint:               f.opts.Mountpoint,
+		FuseControlPath:          f.opts.FuseControlPath,
+		OmitEmptyFuseControlPath: true,
+		CacheDir:                 f.opts.CacheDir,
+		StartedAt:                f.startTime,
+		HangTimeout:              f.opts.HangTimeout,
+		Extra: []statusfs.Field{
+			{Key: "read_only", Value: "true"},
+			{Key: "repos_total", Value: fmt.Sprintf("%d", len(f.repos))},
+			{Key: "repos_ready", Value: fmt.Sprintf("%d", ready)},
+		},
+	})
 }
 
 func (f *FuseFS) renderReposSummary() []byte {

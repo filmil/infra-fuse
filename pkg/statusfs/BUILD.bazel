@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "statusfs",
+    srcs = ["daemon.go"],
+    importpath = "github.com/filmil/infra-fuse/pkg/statusfs",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/version",
+    ],
+)
+
+go_test(
+    name = "statusfs_test",
+    srcs = ["daemon_test.go"],
+    embed = [":statusfs"],
+)
