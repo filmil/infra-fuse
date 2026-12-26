@@ -201,6 +201,7 @@ func run(args []string) int {
 	ffs := cloudfs.NewMultiFuseFS(cloudfs.MultiOptions{
 		Mountpoint:      mountpoint,
 		FuseControlPath: supervise.ConnectionPath(mountpoint),
+		CacheDir:        cloudconfig.DefaultCacheDir(),
 		Profiles:        profileMounts,
 		Supervised:      adopted,
 		HangTimeout:     opts.hangTimeout,

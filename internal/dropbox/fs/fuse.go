@@ -33,6 +33,7 @@ const (
 type FuseFS struct {
 	mountpoint      string
 	fuseControlPath string
+	cacheDir        string
 	probeName       string
 	supervised      bool
 	hangTimeout     time.Duration
@@ -80,6 +81,7 @@ func NewMultiFuseFS(opts MultiOptions) *FuseFS {
 	f := &FuseFS{
 		mountpoint:      opts.Mountpoint,
 		fuseControlPath: opts.FuseControlPath,
+		cacheDir:        opts.CacheDir,
 		probeName:       supervise.ProbeName(DaemonName),
 		supervised:      opts.Supervised,
 		hangTimeout:     opts.HangTimeout,

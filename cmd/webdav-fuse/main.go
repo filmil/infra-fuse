@@ -193,6 +193,7 @@ func run(args []string) int {
 	ffs := davfs.NewMultiFuseFS(davfs.MultiOptions{
 		Mountpoint:      mountpoint,
 		FuseControlPath: supervise.ConnectionPath(mountpoint),
+		CacheDir:        davconfig.DefaultCacheDir(),
 		Mounts:          endpointMounts,
 		Supervised:      adopted,
 		HangTimeout:     opts.hangTimeout,

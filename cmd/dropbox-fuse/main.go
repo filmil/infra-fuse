@@ -202,6 +202,7 @@ func run(args []string) int {
 	ffs := dbxfs.NewMultiFuseFS(dbxfs.MultiOptions{
 		Mountpoint:      mountpoint,
 		FuseControlPath: supervise.ConnectionPath(mountpoint),
+		CacheDir:        dbxconfig.DefaultCacheDir(),
 		Accounts:        accountMounts,
 		Supervised:      adopted,
 		HangTimeout:     opts.hangTimeout,
